@@ -8,10 +8,12 @@
 // sticks to C# 5 syntax (no string interpolation, no ?. operator, etc).
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -554,7 +556,122 @@ namespace MusicPlayerApp
                     string t = msg.Length > 6 ? msg.Substring(6).Trim() : "";
                     Text = t.Length == 0 ? "Music Player" : t;
                     break;
+
+                case "net":     // net|<n>|<address>  a GET from another site, for the page (see NetGet)
+                    if (p.Length >= 3) NetGet(p[1], msg.Substring(5 + p[1].Length));
+                    break;
             }
+        }
+
+        // ------------------------------------------ other sites, for the page --
+        // Apple's page may only talk to Apple (its Content-Security-Policy says
+        // so), so for the recommendations (see "Recommendations" in player.js)
+        // this app fetches what the skin needs from Deezer's public catalogue
+        // (no account or key):
+        //   net|<n>|<address>   ->   net|<n>|<HTTP status, 0 when none>|<text>
+        // Only GET, only https://api.deezer.com/, nothing of the page's (no
+        // cookies), at most 4 at once (more wait their turn), 10 s and 512 KB
+        // each, off the window's thread.
+        const string NetHost = "api.deezer.com";
+        const int NetMost = 4, NetMaxBytes = 512 * 1024;
+        int netBusy;
+        readonly Queue<KeyValuePair<string, Uri>> netWait = new Queue<KeyValuePair<string, Uri>>();
+        static bool netTls;
+
+        void NetGet(string id, string address)
+        {
+            if (id.Length == 0 || id.Length > 9) return;
+            foreach (char c in id) if (c < '0' || c > '9') return;
+            Uri u;
+            if (!Uri.TryCreate(address, UriKind.Absolute, out u) || u.Scheme != Uri.UriSchemeHttps || !u.IsDefaultPort ||
+                u.UserInfo.Length > 0 || !string.Equals(u.Host, NetHost, StringComparison.OrdinalIgnoreCase))
+            {
+                NetReply(id, 0, "");
+                return;
+            }
+            if (netBusy >= NetMost)
+            {
+                if (netWait.Count < 100) netWait.Enqueue(new KeyValuePair<string, Uri>(id, u)); else NetReply(id, 0, "");
+                return;
+            }
+            netBusy++;
+            if (!netTls)
+            {
+                // TLS 1.2: this build runs as a .NET 4.0 program, which would offer only older ones
+                netTls = true;
+                try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int status = 0;
+                string text = "", why = null;
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(u);
+                    req.Method = "GET";
+                    req.Accept = "application/json";
+                    req.UserAgent = "MusicPlayer";
+                    req.AllowAutoRedirect = false;
+                    req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+                    req.Timeout = 10000;
+                    req.ReadWriteTimeout = 10000;
+                    HttpWebResponse res;
+                    try { res = (HttpWebResponse)req.GetResponse(); }
+                    catch (WebException wex)
+                    {
+                        res = wex.Response as HttpWebResponse;          // an answer all the same (404, 429 ...)
+                        if (res == null) throw;
+                    }
+                    using (res)
+                    {
+                        status = (int)res.StatusCode;
+                        text = NetRead(res);
+                    }
+                }
+                catch (Exception ex) { status = 0; text = ""; why = ex.GetType().Name + ": " + ex.Message; }
+                try
+                {
+                    BeginInvoke((Action)delegate
+                    {
+                        // (what was asked for stays out of the log: it names songs and artists)
+                        if (why != null) WriteLog("net: no answer from " + NetHost + " (" + why + ")");
+                        NetReply(id, status, text);
+                        netBusy--;
+                        if (netWait.Count > 0)
+                        {
+                            var next = netWait.Dequeue();
+                            NetGet(next.Key, next.Value.AbsoluteUri);
+                        }
+                    });
+                }
+                catch { }
+            });
+        }
+
+        static string NetRead(HttpWebResponse res)
+        {
+            using (Stream s = res.GetResponseStream())
+            using (var ms = new MemoryStream())
+            {
+                var buf = new byte[16384];
+                int n;
+                while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                {
+                    if (ms.Length + n > NetMaxBytes) throw new IOException("the answer is over " + (NetMaxBytes / 1024) + " KB");
+                    ms.Write(buf, 0, n);
+                }
+                return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+            }
+        }
+
+        void NetReply(string id, int status, string text)
+        {
+            try
+            {
+                if (web != null && web.CoreWebView2 != null)
+                    web.CoreWebView2.PostWebMessageAsString("net|" + id + "|" + status + "|" + text);
+            }
+            catch { }
         }
 
         // ------------------------------------------- the song, while elsewhere --
@@ -581,7 +698,7 @@ namespace MusicPlayerApp
                         delegate(string state) { try { web.CoreWebView2.PostWebMessageAsString("discord|" + state); } catch { } },
                         opts.DiscordPipe);
                 }
-                web.CoreWebView2.PostWebMessageAsString(discord != null ? "caps|popup,discord,media" : "caps|popup,media");
+                web.CoreWebView2.PostWebMessageAsString(discord != null ? "caps|popup,discord,media,net" : "caps|popup,media,net");
             }
             catch { }
         }

@@ -8,9 +8,15 @@
 //   tap|1               the visualizer wants to hear the music (asked again
 //                       and again while it does; see background.js)
 //   theme|<dark>|<RRGGBB>|...   title bar colour, where the browser uses it
+//   net|<n>|<address>   a GET from Deezer's public catalogue, for the
+//                       recommendations (the page may only talk to Apple;
+//                       background.js asks, and only api.deezer.com)
+//   hello|<n>           the skin has started: told what this side can do
 // and hands the skin what comes back:
 //   pcm|<base64>        a stretch of the sound
 //   tapstate|<state>    on | off | click | busy | failed|<why>
+//   net|<n>|<status>|<text>   the answer (status 0: none)
+//   caps|net            what this side can do, beyond the above
 //   log|<text>          one line of the player's log: shown in the page's console
 // Everything else (keep on top the Windows way) needs the Windows app and is
 // ignored here.
@@ -76,6 +82,21 @@
       try { console.info('Music Player: ' + e.data.__mpToHost.slice(4)); } catch (x) {}
     } else if (p[0] === 'focus') {
       toExtension({ kind: 'focus' });
+    } else if (p[0] === 'hello') {
+      toPage('caps|net');
+    } else if (p[0] === 'net') {
+      var id = p[1] || '', url = e.data.__mpToHost.slice(5 + id.length);
+      if (!/^\d{1,9}$/.test(id)) return;
+      var answer = function (res) {
+        res = res && typeof res.text === 'string' ? res : { status: 0, text: '' };
+        toPage('net|' + id + '|' + (res.status | 0) + '|' + res.text);
+      };
+      try {
+        chrome.runtime.sendMessage({ kind: 'net', url: url }, function (res) {
+          if (chrome.runtime.lastError) res = null;     // (read, or the browser complains)
+          answer(res);
+        });
+      } catch (x) { answer(null); }                     // (the extension was reloaded)
     } else if (p[0] === 'theme' && /^[0-9a-fA-F]{6}$/.test(p[2] || '')) {
       var colour = '#' + p[2];
       var metas = document.querySelectorAll('meta[name="theme-color"]');

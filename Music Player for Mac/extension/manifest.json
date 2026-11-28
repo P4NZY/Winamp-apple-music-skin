@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Music Player",
-  "version": "1.1",
-  "description": "The Music Player skin for Apple Music on the web: a retro hi-fi player with your library, themes, a visualizer and lyrics.",
+  "version": "1.2",
+  "description": "The Music Player skin for Apple Music on the web: a retro hi-fi player with your library, themes, a visualizer, lyrics and recommendations.",
   "icons": { "128": "icon128.png" },
   "permissions": ["tabCapture", "offscreen"],
-  "host_permissions": ["https://music.apple.com/*"],
+  "host_permissions": ["https://music.apple.com/*", "https://api.deezer.com/*"],
   "action": {
     "default_icon": { "128": "icon128.png" },
     "default_title": "Music Player: click while Apple Music is in front to let the visualizer hear the music"

@@ -18,7 +18,11 @@
 //   page -> here   {kind:'tap', on:true}     the visualizer wants sound (about once a second)
 //   here -> page   {kind:'pcm', b64}         a stretch of sound
 //                  {kind:'tapstate', s}      on | off | click | busy | failed|<why>
-// and one-off messages from it: {kind:'resize', left, top, width, height}, {kind:'focus'}.
+// and one-off messages from it: {kind:'resize', left, top, width, height}, {kind:'focus'},
+// and {kind:'net', url} - a GET from Deezer's public catalogue for the
+// recommendations (see "Recommendations" in skin.js), answered {status, text}.
+// The page may only talk to Apple; this side may also ask api.deezer.com
+// (manifest.json), and nothing else: only GET, no cookies, 4 at once, 10 s.
 // With offscreen.html: here -> there by runtime.sendMessage({target:'mp-offscreen', ...}),
 // there -> here over a port named "mp-offscreen".
 //
@@ -46,8 +50,13 @@ function quiet(p) { if (p && typeof p.catch === 'function') p.catch(noop); }
 function isMusic(url) { return typeof url === 'string' && url.lastIndexOf(MUSIC, 0) === 0; }
 
 // ---- one-off messages from the page ----
-chrome.runtime.onMessage.addListener(function (msg, sender) {
+chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || !sender || !sender.tab || sender.tab.windowId === undefined) return;
+  if (msg.kind === 'net') {
+    if (!isMusic(sender.tab.url || sender.url)) return;
+    netAsk(msg.url).then(sendResponse);
+    return true;                                  // (the answer comes later)
+  }
   if (msg.kind === 'resize') {
     var o = { state: 'normal' };
     ['left', 'top', 'width', 'height'].forEach(function (k) {
@@ -59,6 +68,36 @@ chrome.runtime.onMessage.addListener(function (msg, sender) {
     quiet(chrome.windows.update(sender.tab.windowId, { focused: true }));
   }
 });
+
+// ---- Deezer, for the recommendations ----
+var NET = { host: 'api.deezer.com', most: 4, busy: 0, wait: [] };
+function netAsk(url) {
+  return new Promise(function (ok) {
+    NET.wait.push({ url: url, ok: ok });
+    netPump();
+  });
+}
+function netPump() {
+  while (NET.busy < NET.most && NET.wait.length) {
+    var job = NET.wait.shift();
+    NET.busy++;
+    netGet(job.url).then(function (job) {
+      return function (res) { NET.busy--; job.ok(res); netPump(); };
+    }(job));
+  }
+}
+function netGet(url) {
+  var none = { status: 0, text: '' }, u;
+  try { u = new URL(String(url)); } catch (e) { return Promise.resolve(none); }
+  if (u.protocol !== 'https:' || u.hostname !== NET.host || u.port || u.username || u.password) return Promise.resolve(none);
+  var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 10000);
+  return fetch(u.href, { method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: ctl.signal, headers: { Accept: 'application/json' } })
+    .then(function (r) {
+      return r.text().then(function (t) { return t.length > 512 * 1024 ? none : { status: r.status, text: t }; });
+    })
+    .catch(function () { return none; })
+    .then(function (res) { clearTimeout(timer); return res; });
+}
 
 // ---- the ports ----
 chrome.runtime.onConnect.addListener(function (port) {

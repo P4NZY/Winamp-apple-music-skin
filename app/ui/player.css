@@ -1252,6 +1252,11 @@ html[data-mp-mode="full"] .mpc-deck {
    to the library or to a playlist) */
 .mpc-chip-key { font-family: inherit; color: var(--mp-lcd-fg); border-color: var(--mp-lcd-fg); cursor: pointer; }
 .mpc-chip-key:hover { color: var(--mp-lcd-bg); background: var(--mp-lcd-fg); }
+/* the tempo chip, where the bitrate was: "128 BPM", or "— BPM" while it is
+   being worked out from the song's preview (it pulses then) or not known */
+.mpc-chip-bpm { font-variant-numeric: tabular-nums; }
+.mpc-chip-bpm[data-busy="1"] { animation: mp-pulse 1.4s ease-in-out infinite; }
+@keyframes mp-pulse { 50% { opacity: .4; } }
 /* the status chip: 再生中 / 一時停止 / 停止 */
 .mpc-chip-state { letter-spacing: .1em; }
 #mp-app[data-state="play"] .mpc-chip-state {
@@ -2155,6 +2160,142 @@ html[data-mp-mode="compact"] .mpc-pl { flex: 1 1 250px; }
 }
 .mpc-pl-total { opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mpc-pl-foot .mpc-lib { font-family: var(--mp-f-ui); }
+.mpc-pl-keys { flex: none; display: flex; align-items: center; gap: 6px; }
+/* GET RECOMMENDATIONS: lit while its window is open */
+.mpc-sg-key svg { color: var(--mp-lit); }
+.mpc-sg-key[aria-expanded="true"] { color: var(--mp-lit) !important; }
+.mpc-sg-short { display: none; }
+/* a narrow queue: the keys under it shed their readings, then words */
+@container (max-width: 470px) {
+  .mpc-pl-foot .mpc-lib .mp-jp { display: none; }
+}
+@container (max-width: 330px) {
+  .mpc-sg-get { display: none; }
+}
+@container (max-width: 250px) {
+  .mpc-sg-long { display: none; }
+  .mpc-sg-short { display: inline; }
+}
+
+/* ---- recommendations: a small window over the player (GET RECOMMENDATIONS
+   under the queue; see "Recommendations" in player.js). Not modal: the
+   player can be used while it is open. player.js puts it beside the key. ---- */
+#mp-sugg {
+  position: fixed;
+  z-index: 2147483610;              /* over the player, under the song menu and the settings */
+  display: none;
+  right: 16px;
+  bottom: 16px;
+  width: min(440px, calc(100vw - 16px));
+  max-height: min(560px, calc(100vh - 16px));
+  font-family: var(--mp-f-ui);
+}
+#mp-sugg[data-open="1"] { display: flex; }
+html[data-mp-mode="apple"] #mp-sugg { display: none; }
+.mps {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  max-height: inherit;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--mp-shell-text);
+  background: linear-gradient(180deg, var(--mp-shell-a), var(--mp-shell-b));
+  border: 1px solid var(--mp-edge);
+  box-shadow: inset 0 1px 0 var(--mp-hi), 0 18px 48px rgba(0, 0, 0, .6);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.mps-head { flex: none; padding-left: 12px; }
+.mps-head .mp-grip { min-width: 8px; }
+.mps-spark { width: 14px; height: 14px; color: var(--mp-lit); }
+.mps-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 10px 10px 8px;
+  overflow: hidden;
+  border-radius: 7px;
+  border: 1px solid var(--mp-edge);
+  color: var(--mp-lcd-text);
+  background: var(--mp-lcd-bg);
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, .65), 0 1px 0 var(--mp-hi);
+}
+.mps-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 8px 6px 10px;
+  border-bottom: 1px solid var(--mp-lcd-line);
+}
+.mps-for { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; overflow: hidden; white-space: nowrap; font-size: 12px; }
+.mps-for-k {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid var(--mp-lcd-dim);
+  border-radius: 3px;
+  font: 700 9px/12px var(--mp-f-mono);
+  letter-spacing: .14em;
+  color: var(--mp-lcd-dim);
+}
+.mps-for-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; color: var(--mp-lcd-fg); }
+.mps-for-m { flex: none; font: 10.5px/1 var(--mp-f-mono); color: var(--mp-lcd-dim); }
+.mps-now { flex: none; height: 22px; padding: 0 8px; font-size: 9px; letter-spacing: .1em; }
+.mps-now[hidden] { display: none; }
+.mps-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; }
+.mps-list:empty { display: none; }
+.mps-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+.mps-row:hover { background: color-mix(in srgb, var(--mp-lcd-fg) 9%, var(--mp-lcd-bg)); }
+.mps-row[data-sel="1"] { background: color-mix(in srgb, var(--mp-lcd-fg) 20%, var(--mp-lcd-bg)); }
+.mps-art { width: 36px; height: 36px; border-radius: 3px; object-fit: cover; background: var(--mp-lcd-faint); }
+.mps-tx { min-width: 0; display: grid; gap: 3px; }
+.mps-t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; font-weight: 700; color: var(--mp-lcd-fg); }
+.mps-a { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; color: var(--mp-lcd-dim); }
+.mps-who { color: var(--mp-lcd-soft); }
+.mps-bpm {
+  padding: 1px 5px;
+  border: 1px solid var(--mp-lcd-dim);
+  border-radius: 3px;
+  font: 10px/14px var(--mp-f-mono);
+  letter-spacing: .06em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--mp-lcd-dim);
+}
+.mps-keys { display: flex; gap: 4px; }
+.mps-key { width: 26px; height: 24px; border-radius: 6px; display: grid; place-items: center; }
+.mps-key svg { width: 12px; height: 12px; }
+.mps-note {
+  flex: none;
+  padding: 10px 12px;
+  font: 10.5px/1.5 var(--mp-f-mono);
+  letter-spacing: .06em;
+  color: var(--mp-lcd-dim);
+}
+.mps-list:not(:empty) + .mps-note { border-top: 1px solid var(--mp-lcd-line); }
+.mps-note[hidden] { display: none; }
+.mps-note[data-kind="busy"] { color: var(--mp-lcd-fg); animation: mp-pulse 1.4s ease-in-out infinite; }
+.mps-note[data-kind="warn"] { color: var(--mp-lit); }
+.mps-empty { padding: 18px; text-align: center; color: var(--mp-lcd-dim); }
+.mps-foot { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 10px 10px; }
+.mps-foot .mpc-lib { height: 26px; }
+.mps-from { flex: 1; min-width: 0; font-size: 10px; line-height: 1.35; text-align: right; color: var(--mp-shell-dim); }
+/* a narrow window: no room for the BPM beside the title */
+@media (max-width: 400px) {
+  .mps-row { grid-template-columns: 36px minmax(0, 1fr) auto; }
+  .mps-bpm { display: none; }
+}
 
 /* ---- full layout in smaller windows ----
    Every switch keeps working at every size: panels get narrower or move,
