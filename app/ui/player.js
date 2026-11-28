@@ -209,6 +209,10 @@ var S = {
   popupPos: store.get('popupPos', 'tr'),         // which corner: tl | tr | bl | br
   discord: store.get('discord', false),          // show the song on the listener's Discord profile
   discordId: store.get('discordId', ''),         // the Discord application ID it is shown under
+  // the equalizer (Mac; see "Equalizer")
+  eqOn: store.get('eqOn', false),
+  eqPre: eqDb(store.get('eqPre', 0)),            // preamp, dB
+  eqG: eqBands(store.get('eqG', null)),          // ten bands, dB
   mode: 'full',         // full | compact | apple
   panelOpen: false,
   music: null,          // the page's MusicKit instance
@@ -1761,7 +1765,8 @@ function coverSwatch(look) {
 // ============================================================================
 // Now playing, for the app
 // The Windows app can do two things with the song that is playing while the
-// listener is busy with something else (src\NowPlaying.cs):
+// listener is busy with something else (src\NowPlaying.cs; on a Mac the
+// extension's helper does the same: Music Player for Mac/helper):
 //   - show a small card over whatever is in front when the song changes
 //   - show the song on the listener's Discord profile
 // The app says what it can do ("caps|popup,discord"); from then on the page
@@ -1782,6 +1787,7 @@ function npId() { return /^\d{15,22}$/.test(S.discordId) ? S.discordId : ''; }
 function npCaps(list) {
   NP.caps = list;
   document.documentElement.setAttribute('data-mp-caps', list.replace(/[^a-z]+/g, ' ').trim());
+  eqSend(true);
   npSettings();
   NP.last = '';
   npSend();
@@ -1796,13 +1802,13 @@ function npSettings() {
 // itself happens a moment later, once: a change of song arrives in pieces (the
 // place in the queue, the song, its state), and the app wants the outcome.
 function npSync() {
-  if (HOST_KIND !== 'windows' || !NP.caps || !ui.app || NP.timer) return;
+  if (HOST_KIND === 'none' || !NP.caps || !ui.app || NP.timer) return;
   NP.timer = setTimeout(npSend, 220);
 }
 function npSend() {
   clearTimeout(NP.timer);
   NP.timer = 0;
-  if (HOST_KIND !== 'windows' || !NP.caps || !ui.app) return;
+  if (HOST_KIND === 'none' || !NP.caps || !ui.app) return;
   var it = nowItem(), info = itemInfo(it), now = performance.now(), pos = 0;
   var st = !it ? 'stop' : S.stable === 'playing' ? 'play' : S.stable === 'paused' ? 'pause' : 'stop';
   var look = S.theme === 'cover' && !USER.draft ? (COVER.to || COVER.t) : themeNow();
@@ -1827,10 +1833,140 @@ function npDiscordText() {
   if (!S.discord) return '';
   if (!npId()) return 'PASTE THE APPLICATION ID (17 TO 20 DIGITS)';
   return NP.dc === 'on' ? 'CONNECTED TO DISCORD'
-    : NP.dc === 'wait' ? 'DISCORD IS NOT RUNNING ON THIS PC'
+    : NP.dc === 'wait' ? 'DISCORD IS NOT RUNNING ON THIS ' + (HOST_KIND === 'mac' ? 'MAC' : 'PC')
     : NP.dc === 'bad' ? 'DISCORD DID NOT ACCEPT THAT ID'
     : NP.dc === 'err' ? 'DISCORD CANNOT BE REACHED'
     : 'CONNECTING...';
+}
+
+// ============================================================================
+// Equalizer (Mac)
+// On a Mac the extension plays the music on to the speakers itself while the
+// player hears it for the visualizer (Music Player for Mac/extension/
+// offscreen.js), so it can shape the sound on the way: ten bands and a preamp,
+// like the classic deck. The Windows app only listens to what it plays and
+// cannot change it, so it does not offer "eq" among its caps.
+//   eq|<0/1>|<preamp dB>|<the ten bands' dB, comma-separated>
+// The sound only goes through the extension while the player hears it, so
+// while the equalizer is on and a song plays, the page keeps asking for it
+// (eqKeep), with the visualizer and the meter out of sight too.
+// ============================================================================
+var EQ_F = ['60', '170', '310', '600', '1K', '3K', '6K', '12K', '14K', '16K'];
+var EQ_PRESETS = [
+  // name, preamp, the ten bands
+  ['FLAT', 0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
+  ['ROCK', -3, [5, 3, -3, -5, -2, 2, 5, 6, 6, 6]],
+  ['POP', -2, [-1, 3, 5, 5, 3, 0, -1, -1, -1, -1]],
+  ['DANCE', -4, [8, 6, 2, 0, 0, -3, -4, -4, 0, 0]],
+  ['BASS', -5, [8, 7, 5, 2, 0, -2, -3, -3, -3, -3]],
+  ['TREBLE', -5, [-6, -6, -6, -2, 1, 6, 9, 9, 9, 10]],
+  ['VOCAL', -2, [-3, -3, -1, 2, 4, 4, 3, 1, 0, -2]],
+  ['CLASSICAL', 0, [0, 0, 0, 0, 0, 0, -5, -5, -5, -7]]
+];
+var EQS = { sent: '' };
+function eqDb(v) { v = Math.round(+v || 0); return v < -12 ? -12 : v > 12 ? 12 : v; }
+function eqBands(g) {
+  var out = [], i;
+  for (i = 0; i < 10; i++) out.push(eqDb(g && g[i]));
+  return out;
+}
+function eqOk() { return /\beq\b/.test(NP.caps || ''); }
+function eqSend(force) {
+  if (!eqOk()) return;
+  var t = 'eq|' + (S.eqOn ? 1 : 0) + '|' + S.eqPre + '|' + S.eqG.join(',');
+  if (t === EQS.sent && !force) return;
+  EQS.sent = t;
+  send(t);
+}
+function eqStore() {
+  store.set('eqOn', S.eqOn);
+  store.set('eqPre', S.eqPre);
+  store.set('eqG', S.eqG);
+}
+function eqKeep() {
+  if (eqOk() && S.eqOn && S.stable === 'playing') auWant(performance.now());
+}
+function eqPreset(n) {
+  var p = EQ_PRESETS[n];
+  if (!p) return;
+  S.eqPre = p[1];
+  S.eqG = p[2].slice();
+  eqStore();
+  eqSync();
+  eqSend();
+}
+// what the settings panel says about it
+function eqStatusText() {
+  if (!S.eqOn) return '';
+  var ts = AU.tapState || '';
+  if (ts === 'on') return 'ON - SHAPING THE SOUND';
+  if (ts === 'click') return 'CLICK THE MUSIC PLAYER BUTTON IN THE BROWSER TOOLBAR ONCE, SO THE PLAYER CAN HEAR THE MUSIC';
+  if (ts === 'busy') return 'APPLE MUSIC IN ANOTHER TAB IS BEING LISTENED TO: ONLY ONE TAB AT A TIME';
+  if (ts.lastIndexOf('failed', 0) === 0) return 'COULD NOT HEAR THE MUSIC (' + ts.slice(7).toUpperCase() + ')';
+  return S.stable === 'playing' ? 'STARTING...' : 'STARTS WHEN A SONG PLAYS';
+}
+function eqSync() {
+  if (!ui.eqMore) return;
+  ui.eqMore.hidden = !S.eqOn;
+  var i, x, val, n;
+  for (i = 0; i < ui.eqIn.length; i++) {
+    x = ui.eqIn[i];
+    val = i === 0 ? S.eqPre : S.eqG[i - 1];
+    if (+x.r.value !== val) x.r.value = String(val);
+    x.v.textContent = (val > 0 ? '+' : '') + val;
+  }
+  var keys = ui.eqPresets.querySelectorAll('[data-eqp]');
+  for (i = 0; i < keys.length; i++) {
+    n = EQ_PRESETS[+keys[i].getAttribute('data-eqp')];
+    keys[i].setAttribute('aria-pressed', n[1] === S.eqPre && n[2].join() === S.eqG.join() ? 'true' : 'false');
+  }
+  var say = eqStatusText();
+  ui.eqState.textContent = say;
+  ui.eqState.hidden = !say;
+  ui.eqState.setAttribute('data-kind', AU.tapState === 'on' ? 'ok' : 'warn');
+}
+function buildEq() {
+  var box = h('div', { class: 'mp-eq-opts' });
+  box.appendChild(h('div', { class: 'mp-panel-sub' }, h('span', { text: 'EQUALIZER' }), jp('イコライザー'), h('span', { class: 'mp-grip' })));
+  box.appendChild(h('button', { class: 'mp-opt', 'data-opt': 'eqOn', type: 'button', role: 'switch', 'aria-checked': 'false' },
+    h('span', { text: 'Shape the sound: ten bands and a preamp, like the classic deck' }),
+    h('span', { class: 'mp-switch' }, h('i', { class: 'mp-led' }))));
+  ui.eqBox = h('div', { class: 'mp-eq' });
+  ui.eqIn = [];
+  for (var i = -1; i < 10; i++) {
+    var r = h('input', { class: 'mp-eq-range', type: 'range', min: '-12', max: '12', step: '1', 'data-eq': String(i),
+      'aria-label': i < 0 ? 'Preamp, decibels' : EQ_F[i] + ' hertz, decibels', title: 'Double-click: back to 0' });
+    var v = h('span', { class: 'mp-eq-val' });
+    ui.eqIn.push({ r: r, v: v });
+    ui.eqBox.appendChild(h('label', { class: 'mp-eq-band' + (i < 0 ? ' mp-eq-pre' : '') }, v, r, h('span', { class: 'mp-eq-f', text: i < 0 ? 'PRE' : EQ_F[i] })));
+  }
+  var change = function (r, val) {
+    var i = +r.getAttribute('data-eq');
+    val = eqDb(val);
+    if (i < 0) S.eqPre = val; else S.eqG[i] = val;
+    eqStore();
+    eqSync();
+    eqSend();
+  };
+  ui.eqBox.addEventListener('input', function (e) {
+    var r = e.target.closest && e.target.closest('[data-eq]');
+    if (r) change(r, r.value);
+  });
+  ui.eqBox.addEventListener('dblclick', function (e) {
+    var r = e.target.closest && e.target.closest('[data-eq]');
+    if (r) change(r, 0);
+  });
+  ui.eqPresets = h('div', { class: 'mp-opt-more mp-eq-presets' });
+  EQ_PRESETS.forEach(function (p, n) {
+    ui.eqPresets.appendChild(h('button', { class: 'mp-key mpe-fit', type: 'button', 'data-eqp': String(n), 'aria-pressed': 'false',
+      title: p[0] === 'FLAT' ? 'Every band back to 0' : 'Set the bands for ' + p[0].toLowerCase(), text: p[0] }));
+  });
+  ui.eqState = h('div', { class: 'mp-user-msg mp-eq-state', role: 'status' });
+  ui.eqMore = h('div', { class: 'mp-eq-more' }, ui.eqBox, ui.eqPresets, ui.eqState,
+    h('div', { class: 'mp-hint', text: 'It works on the music the player hears, the same way the visualizer does. ' +
+      'Turn the preamp down if boosting the bands makes loud songs crackle.' }));
+  box.appendChild(ui.eqMore);
+  return box;
 }
 
 // ------------------------------------------------------ playback (MusicKit) --
@@ -2921,6 +3057,7 @@ function onHostMessage(e) {
     AU.tapState = d.slice(9, 60);
     if (AU.tapState.lastIndexOf('failed', 0) === 0) dlog('sound capture ' + AU.tapState);
     vzStatus();
+    eqSync();
   }
   else if (d.lastIndexOf('caps|', 0) === 0) npCaps(d.slice(5, 80));
   else if (d.lastIndexOf('discord|', 0) === 0) { NP.dc = d.slice(8, 20); syncPanel(); }
@@ -7801,7 +7938,8 @@ function buildPanel() {
   };
   var away = h('div', { class: 'mp-away-opts' });
   away.appendChild(h('div', { class: 'mp-panel-sub' }, h('span', { text: 'WHILE YOU PLAY' }), jp('ゲーム中'), h('span', { class: 'mp-grip' })));   // "in a game"
-  away.appendChild(optSwitch('popup', 'Show a small "now playing" card when the song changes, over whatever is in front - a game set to windowed fullscreen too'));
+  away.appendChild(optSwitch('popup', HOST_KIND === 'mac' ? 'Show a small "now playing" card when the song changes, over whatever app is in front - a full-screen one too'
+    : 'Show a small "now playing" card when the song changes, over whatever is in front - a game set to windowed fullscreen too'));
   ui.popRow = h('div', { class: 'mp-opt-more' });
   [['tl', 'TOP LEFT'], ['tr', 'TOP RIGHT'], ['bl', 'BOTTOM LEFT'], ['br', 'BOTTOM RIGHT']].forEach(function (x) {
     ui.popRow.appendChild(h('button', { class: 'mp-key mpe-fit', type: 'button', 'data-pop': x[0], 'aria-pressed': 'false', title: 'The corner of the screen the card slides into', text: x[1] }));
@@ -7830,6 +7968,7 @@ function buildPanel() {
       'While this is on, the title, artist, album and cover of what you play go to Discord.' }));
   away.appendChild(ui.dcRow);
   body.appendChild(away);
+  body.appendChild(buildEq());              // (Mac: data-mp-caps has "eq")
 
   body.appendChild(h('div', { class: 'mp-hint' },
     h('span', { class: 'mp-kbd', text: 'Ctrl+M' }), h('span', { text: ' compact / full    ' }),
@@ -7853,6 +7992,7 @@ function buildPanel() {
       var key = opt.getAttribute('data-opt');
       if (key === 'onTop') setOnTop(!S.onTop);
       else if (key === 'autoCompact') { S.autoCompact = !S.autoCompact; store.set('autoCompact', S.autoCompact); syncPanel(); }
+      else if (key === 'eqOn') { S.eqOn = !S.eqOn; eqStore(); syncPanel(); eqSend(); eqKeep(); }
       else if (key === 'popup' || key === 'discord') {
         S[key] = !S[key];
         store.set(key, S[key]);
@@ -7864,6 +8004,8 @@ function buildPanel() {
       }
       return;
     }
+    var eqp = e.target.closest('[data-eqp]');
+    if (eqp) { eqPreset(+eqp.getAttribute('data-eqp')); return; }
     var pop = e.target.closest('[data-pop]');
     if (pop) {
       S.popupPos = pop.getAttribute('data-pop');
@@ -8028,6 +8170,7 @@ function syncPanel() {
     ui.dcState.hidden = !say;
     ui.dcState.setAttribute('data-kind', NP.dc === 'on' && npId() ? 'ok' : 'warn');
   }
+  eqSync();
 }
 
 function openPanel() {
@@ -8313,6 +8456,7 @@ whenBody(function () {
   if (S.mode === 'compact') requestCompactSize(); else send('compact|0');
   send('ontop|' + (S.onTop ? 1 : 0));
   send('hello|2');                     // (the app answers with what it can do: see "Now playing, for the app")
+  setInterval(eqKeep, 1000);           // (the equalizer, while it is on: see "Equalizer")
   dlog('skin started, ' + innerWidth + 'x' + innerHeight + ', theme ' + S.theme);
 
   // Apple's player never came up (no network when the app started, say):

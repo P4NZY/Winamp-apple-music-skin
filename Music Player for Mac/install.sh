@@ -10,6 +10,8 @@
 #      Microsoft Edge, Brave, Chromium or Vivaldi)
 #   2. copies the player (a browser extension) to
 #      ~/Library/Application Support/Music Player/extension
+#      and its helper (the "now playing" card and Discord) to .../helper,
+#      and tells the browser where the helper is (native messaging)
 #   3. makes "Music Player" in your Applications folder (in your home folder),
 #      with the player's icon: it opens the player in a window of its own,
 #      with its own sign-in, separate from your normal browsing - and stays
@@ -71,6 +73,13 @@ pkill -f "$APP/Contents/MacOS/applet" 2>/dev/null || true   # (the app, if it is
 
 rm -rf "$SUPPORT/extension"
 cp -R "$HERE/extension" "$SUPPORT/extension"
+# The browser keeps its own copy of the extension's background script, and
+# went on running an old one after the files here were replaced (seen with
+# Brave 1.100: the recommendations, the helper and the equalizer never got
+# through). Its service worker cache in the player's profile goes, so the new
+# one is read; the browser makes it again, and the sign-in and the player's
+# settings are kept elsewhere.
+rm -rf "$PROFILE/Default/Service Worker"
 xattr -dr com.apple.quarantine "$SUPPORT/extension" 2>/dev/null || true
 # Which browser, for the app. (Earlier versions kept this in a file called
 # "browser" - the same name, to a Mac's disk, as the player's profile folder
@@ -81,6 +90,48 @@ rm -f "$SUPPORT/started-once"
 printf '%s\n' "$BROWSER_APP" > "$SUPPORT/browser-app"
 mkdir -p "$PROFILE"
 say "Player:    $SUPPORT/extension"
+
+# the helper: the "now playing" card and Discord (see helper/MusicPlayerHelper.swift).
+# The browser starts it for the player, so it is registered with the browser,
+# for the extension in that folder only: its ID comes from the folder's path.
+HOST_NAME="com.musicplayer.helper"
+if [ -x "$HERE/helper/MusicPlayerHelper" ]; then
+  rm -rf "$SUPPORT/helper"
+  mkdir -p "$SUPPORT/helper"
+  cp "$HERE/helper/MusicPlayerHelper" "$SUPPORT/helper/MusicPlayerHelper"
+  chmod +x "$SUPPORT/helper/MusicPlayerHelper"
+  xattr -dr com.apple.quarantine "$SUPPORT/helper" 2>/dev/null || true
+  codesign --force --sign - "$SUPPORT/helper/MusicPlayerHelper" >/dev/null 2>&1 || true
+  EXT_ID="$(printf '%s' "$(cd "$SUPPORT/extension" && pwd -P)" | shasum -a 256 | cut -c1-32 | tr '0-9a-f' 'a-p')"
+  # where the browser looks: the player's own profile, and the browser's usual place
+  case "$BROWSER_APP" in
+    *"Google Chrome"*)   USUAL="$HOME/Library/Application Support/Google/Chrome" ;;
+    *"Microsoft Edge"*)  USUAL="$HOME/Library/Application Support/Microsoft Edge" ;;
+    *Brave*)             USUAL="$HOME/Library/Application Support/BraveSoftware/Brave-Browser" ;;
+    *Chromium*)          USUAL="$HOME/Library/Application Support/Chromium" ;;
+    *Vivaldi*)           USUAL="$HOME/Library/Application Support/Vivaldi" ;;
+    *)                   USUAL="" ;;
+  esac
+  # (Brave on a Mac reads them from Google Chrome's place, Chrome installed or not)
+  CHROMES=""
+  case "$BROWSER_APP" in *Brave*) CHROMES="$HOME/Library/Application Support/Google/Chrome" ;; esac
+  for d in "$PROFILE" "$USUAL" "$CHROMES"; do
+    [ -n "$d" ] || continue
+    mkdir -p "$d/NativeMessagingHosts"
+    cat > "$d/NativeMessagingHosts/$HOST_NAME.json" <<HOSTJSON
+{
+  "name": "$HOST_NAME",
+  "description": "Music Player: the now playing card and Discord",
+  "path": "$SUPPORT/helper/MusicPlayerHelper",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://$EXT_ID/"]
+}
+HOSTJSON
+  done
+  say "Helper:    $SUPPORT/helper"
+else
+  say "(no helper in this folder: the player works without the now playing card and Discord)"
+fi
 
 # --- 3. the app ---------------------------------------------------------------
 # "Music Player" is a small AppleScript app (osacompile comes with macOS). It

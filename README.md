@@ -18,7 +18,8 @@ Looking for Spotify and SoundCloud? The same player for those is [Stream Player]
 - **Your own playlist order:** drag playlists, or use Alt+↑ / Alt+↓. RESET goes back to Apple's order.
 - **18 colour themes**, including Hatsune Miku, Kasane Teto and Ado, and an **Album cover** theme that takes its colours from the cover of the song playing and glides to the next song's, with the cover itself, blurred, behind the player.
 - **Themes of your own:** pick every colour, the lettering (a few fonts every computer has, or a font file of your own), and pictures: a photo, a moving GIF or a short video behind the whole player, and one of its own for each part if you like (the compact player, the top with the deck, the library, the list, the lyrics, the queue), picked on a little map of the player. Drag on a picture to choose which part of it shows, scroll to zoom; fill, fit, stretch or tile it, mirror it, and set its tint, blur, brightness, colour strength and how see-through the displays over it are. EXPORT saves a theme as one `.mpskin` file, pictures and font included, and IMPORT opens it on your other computer, Windows or Mac.
-- **While you play something else** (Windows): a small "now playing" card slides into a corner of the screen when the song changes, over whatever is in front, including a game set to windowed fullscreen. And, if you switch it on, the song shows on your Discord profile (see [Discord](#discord)).
+- **While you play something else:** a small "now playing" card slides into a corner of the screen when the song changes, over whatever is in front: on Windows including a game set to windowed fullscreen, on a Mac including a full-screen app. And, if you switch it on, the song shows on your Discord profile (see [Discord](#discord)).
+- **Equalizer** (Mac): ten bands and a preamp, with presets (rock, pop, dance, bass, treble, vocal, classical), under THEMES. It shapes the music on its way to the speakers, using the same listening the visualizer uses. Windows can't offer it: the app only hears what WebView2 plays and can't change it.
 - **Compact player** (Ctrl+M) that can stay above everything: on Windows including fullscreen browsers and games in windowed fullscreen, on a Mac in a small window of its own that floats above every app.
 
 ## Run it on Windows
@@ -47,7 +48,7 @@ Off until you switch it on (THEMES, then "While you play"). Discord shows a song
 1. Open [discord.com/developers/applications](https://discord.com/developers/applications) and press **New Application**. The name you give it is what friends see: "Listening to" and that name.
 2. Copy its **Application ID** and paste it into the box in the player.
 
-While it is on, the title, artist, album and cover address of what you play go to the Discord app on your PC, and from there to Discord. Pause, or close the player, and it goes away again. The Discord desktop app has to be running; this is Windows only.
+While it is on, the title, artist, album and cover address of what you play go to the Discord app on your computer, and from there to Discord. Pause, or close the player, and it goes away again. The Discord desktop app has to be running. On a Mac this, and the "now playing" card, come from a small helper program (`Music Player for Mac/helper`) that the installer sets up and the browser starts while the player is open.
 
 ## Keys
 
@@ -77,6 +78,12 @@ While it is on, the title, artist, album and cover address of what you play go t
 
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\tools\make-mac.ps1
+  ```
+
+  On a Mac, `tools/make-mac.py` builds the same `skin.js`, byte for byte. Add `--helper` to also build the helper (`Music Player for Mac/helper/MusicPlayerHelper`, one Swift file, for both Apple silicon and Intel; needs Xcode's command line tools):
+
+  ```bash
+  python3 tools/make-mac.py --helper
   ```
 
   Everything else in `Music Player for Mac` (the installer, the extension's own scripts) is edited by hand. On the Mac, run `install.sh` again to put a change in place. Mac-only parts of the skin are kept behind `HOST_KIND === 'mac'`, so they never run in the Windows app.

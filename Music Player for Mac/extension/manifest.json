@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Music Player",
-  "version": "1.2",
+  "version": "1.3",
   "description": "The Music Player skin for Apple Music on the web: a retro hi-fi player with your library, themes, a visualizer, lyrics and recommendations.",
   "icons": { "128": "icon128.png" },
-  "permissions": ["tabCapture", "offscreen"],
+  "permissions": ["tabCapture", "offscreen", "nativeMessaging"],
   "host_permissions": ["https://music.apple.com/*", "https://api.deezer.com/*"],
   "action": {
     "default_icon": { "128": "icon128.png" },
