@@ -636,6 +636,37 @@ html[data-mp-caps~="popup"] .mp-away-opts { display: block; }
 .mp-dc .mp-dc-id { flex: 0 0 210px; width: 210px; font-family: var(--mp-f-mono); }
 .mp-dc .mp-hint { margin-top: 6px; }
 .mp-dc .mp-dc-state { margin: 0 0 2px; }
+/* the equalizer: only where the sound can be shaped (the Mac extension says so: "eq") */
+.mp-eq-opts { display: none; }
+html[data-mp-caps~="eq"] .mp-eq-opts { display: block; }
+.mp-eq-more[hidden], .mp-eq-state[hidden] { display: none; }
+.mp-eq {
+  display: grid;
+  grid-template-columns: 1.25fr repeat(10, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0 0 9px;
+  padding: 8px 6px 6px;
+  border-radius: 7px;
+  background: var(--mp-lcd-bg);
+  border: 1px solid var(--mp-edge);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .55), 0 1px 0 var(--mp-hi);
+}
+.mp-eq-band { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; cursor: pointer; }
+.mp-eq-pre { margin-right: 4px; padding-right: 4px; border-right: 1px solid color-mix(in srgb, var(--mp-lcd-fg) 18%, transparent); }
+.mp-eq-range {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 18px;
+  height: 96px;
+  margin: 0;
+  accent-color: var(--mp-lit);
+  cursor: pointer;
+}
+.mp-eq-range:focus-visible { outline: 2px solid var(--mp-lit); outline-offset: 2px; }
+.mp-eq-val, .mp-eq-f { font: 10px/1 var(--mp-f-mono); color: var(--mp-lcd-fg); white-space: nowrap; }
+.mp-eq-f { opacity: .7; font-size: 9px; }
+.mp-eq-presets .mpe-fit { flex: 1 1 64px; }
+.mp-eq-state { margin: 0 0 4px; }
 .mp-kbd {
   padding: 1px 6px;
   border-radius: 4px;

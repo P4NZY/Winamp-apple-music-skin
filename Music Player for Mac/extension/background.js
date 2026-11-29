@@ -26,6 +26,18 @@
 // With offscreen.html: here -> there by runtime.sendMessage({target:'mp-offscreen', ...}),
 // there -> here over a port named "mp-offscreen".
 //
+// The equalizer: {kind:'eq', t:'eq|<0/1>|<preamp>|<ten bands>'} from the page
+// (and the newest one again with every 'tap'), handed to offscreen.html, which
+// shapes the sound it plays on.
+//
+// The helper (Music Player for Mac/helper; install.sh registers it with the
+// browser as "com.musicplayer.helper"): the "now playing" card and Discord.
+// The page's {kind:'helper', t:'popup|...' / 'discord|...' / 'np|...'} go to
+// it, and what it answers ('discord|<state>') goes back to the player pages as
+// {kind:'fromHelper', t}. It is started when a player page says hello, runs
+// while one is open, and quits when the last one closes - Discord forgets the
+// song then.
+//
 // And for the Music Player app in the Dock (install.sh): when it is clicked
 // and the player's window is not on screen, it asks the browser for the player
 // page again, marked #mp-show. If a player is open already, that one comes back
@@ -52,6 +64,14 @@ function isMusic(url) { return typeof url === 'string' && url.lastIndexOf(MUSIC,
 // ---- one-off messages from the page ----
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || !sender || !sender.tab || sender.tab.windowId === undefined) return;
+  if (msg.kind === 'helper') {
+    if (!isMusic(sender.tab.url || sender.url) || typeof msg.t !== 'string') return;
+    return fromPageForHelper(sender.tab.id, msg, sendResponse);
+  }
+  if (msg.kind === 'eq') {
+    if (typeof msg.t === 'string') eqSet(msg.t);
+    return;
+  }
   if (msg.kind === 'net') {
     if (!isMusic(sender.tab.url || sender.url)) return;
     netAsk(msg.url).then(sendResponse);
@@ -119,7 +139,10 @@ chrome.runtime.onConnect.addListener(function (port) {
   }
 });
 
-chrome.tabs.onRemoved.addListener(function (id) { if (cap.tab === id) stopCapture(); });
+chrome.tabs.onRemoved.addListener(function (id) { if (cap.tab === id) stopCapture(); helperForget(id); });
+chrome.tabs.onUpdated.addListener(function (id, change) {
+  if (change && typeof change.url === 'string' && !isMusic(change.url)) helperForget(id);
+});
 
 // ---- "show the player", from the Music Player app in the Dock ----
 var SHOW = '#mp-show';
@@ -142,6 +165,7 @@ chrome.tabs.onCreated.addListener(function (tab) {
 
 function onPage(id, m) {
   if (!m || m.kind !== 'tap' || !m.on) return;
+  if (typeof m.eq === 'string' && m.eq) eqSet(m.eq);
   if (cap.tab === id && cap.state !== 'off') { toOffscreen({ kind: 'want' }); return; }
   if (cap.tab !== -1) { tell(id, 'busy'); return; }                       // listening to another tab
   if (cap.failTab === id && Date.now() - cap.failAt < 5000) return;       // refused a moment ago
@@ -183,7 +207,7 @@ function startCapture(id) {
     if (tok !== cap.tok || !streamId) return null;
     return makeOffscreen().then(function () {
       if (tok !== cap.tok) return null;
-      return toOffscreen({ kind: 'start', streamId: streamId, tab: id, run: tok });
+      return toOffscreen({ kind: 'start', streamId: streamId, tab: id, run: tok, eq: EQ.t });
     });
   }).catch(function (e) {
     if (tok !== cap.tok) return;
@@ -288,4 +312,101 @@ function closeOffscreenSoon() {
     if (cap.state !== 'off') return;
     hasOffscreen().then(function (yes) { if (yes && cap.state === 'off') return chrome.offscreen.closeDocument(); }).catch(noop);
   }, 20000);
+}
+
+// ---- the equalizer ----
+var EQ = { t: '' };
+function eqSet(t) {
+  t = String(t).slice(0, 200);
+  if (!/^eq\|[01]\|-?\d{1,2}\|(-?\d{1,2},){9}-?\d{1,2}$/.test(t) || t === EQ.t) return;
+  EQ.t = t;
+  if (cap.state !== 'off') toOffscreen({ kind: 'eq', eq: t });
+}
+
+// ---- the helper: the "now playing" card and Discord ----
+var HELPER = {
+  name: 'com.musicplayer.helper',
+  port: null,
+  caps: null,                   // what it can do, once it has said (null: not yet)
+  waiting: [],                  // pages waiting to hear that
+  tabs: {},                     // the player pages using it
+  keep: {},                     // the pages' newest settings, for a helper started again
+  missing: false                // it did not start (not installed): not tried again
+};
+
+function fromPageForHelper(tab, msg, reply) {
+  HELPER.tabs[tab] = true;
+  if (msg.keep && typeof msg.keep === 'object') {
+    ['popup', 'discord'].forEach(function (k) {
+      if (typeof msg.keep[k] === 'string' && msg.keep[k].lastIndexOf(k + '|', 0) === 0) HELPER.keep[k] = msg.keep[k].slice(0, 200);
+    });
+  }
+  if (msg.t === 'hello') {
+    if (!helperLink()) { reply(''); return; }
+    if (HELPER.caps !== null) { reply(HELPER.caps); return; }
+    HELPER.waiting.push(reply);
+    return true;                                  // (the answer comes later)
+  }
+  var p = helperLink();
+  if (p) { try { p.postMessage({ t: msg.t }); } catch (e) {} }
+}
+
+function helperLink() {
+  if (HELPER.port) return HELPER.port;
+  if (HELPER.missing) return null;
+  var port;
+  try { port = chrome.runtime.connectNative(HELPER.name); }
+  catch (e) { HELPER.missing = true; helperAnswer(''); return null; }
+  HELPER.port = port;
+  HELPER.caps = null;
+  port.onMessage.addListener(function (m) {
+    if (HELPER.port !== port || !m || typeof m.t !== 'string') return;
+    if (m.t.lastIndexOf('caps|', 0) === 0) {
+      HELPER.caps = m.t.slice(5, 60).replace(/[^a-z,]+/g, '');
+      helperAnswer(HELPER.caps);
+    } else if (m.t.lastIndexOf('discord|', 0) === 0) helperToPages(m.t.slice(0, 40));
+  });
+  port.onDisconnect.addListener(function () {
+    var why = chrome.runtime.lastError && chrome.runtime.lastError.message;
+    if (HELPER.port !== port) return;
+    var was = HELPER.caps !== null;
+    HELPER.port = null;
+    HELPER.caps = null;
+    if (!was) {
+      // it never answered: not installed (an older install.sh), or it would not start
+      HELPER.missing = true;
+      console.warn('Music Player: the helper did not start' + (why ? ': ' + why : ''));
+    }
+    helperAnswer('');
+    if (was) helperToPages('caps|');              // it went away: the pages stop offering the card and Discord
+  });
+  try {
+    port.postMessage({ t: 'hello' });
+    // the settings the pages gave the last one
+    Object.keys(HELPER.keep).forEach(function (k) { port.postMessage({ t: HELPER.keep[k] }); });
+  } catch (e) {}
+  return port;
+}
+
+function helperAnswer(caps) {
+  var w = HELPER.waiting;
+  HELPER.waiting = [];
+  w.forEach(function (f) { try { f(caps); } catch (e) {} });
+}
+
+function helperToPages(t) {
+  Object.keys(HELPER.tabs).forEach(function (id) {
+    quiet(chrome.tabs.sendMessage(+id, { kind: 'fromHelper', t: t }));
+  });
+}
+
+// a player page closed (or went somewhere else): with none left, the helper quits
+function helperForget(id) {
+  if (!HELPER.tabs[id]) return;
+  delete HELPER.tabs[id];
+  if (Object.keys(HELPER.tabs).length) return;
+  var p = HELPER.port;
+  HELPER.port = null;
+  HELPER.caps = null;
+  if (p) { try { p.disconnect(); } catch (e) {} }
 }

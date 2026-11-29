@@ -12,11 +12,18 @@
 //                       recommendations (the page may only talk to Apple;
 //                       background.js asks, and only api.deezer.com)
 //   hello|<n>           the skin has started: told what this side can do
+//   eq|<0/1>|<preamp>|<ten bands>   the equalizer (background.js hands it to
+//                       offscreen.js, which plays the sound on)
+//   popup|...  discord|...  np|...  the "now playing" card and Discord: for
+//                       the helper (Music Player for Mac/helper), which
+//                       background.js starts while a player is open
 // and hands the skin what comes back:
 //   pcm|<base64>        a stretch of the sound
 //   tapstate|<state>    on | off | click | busy | failed|<why>
 //   net|<n>|<status>|<text>   the answer (status 0: none)
-//   caps|net            what this side can do, beyond the above
+//   caps|net,eq[,popup,discord]   what this side can do, beyond the above
+//                       (popup and discord once the helper has answered)
+//   discord|<state>     what the helper says about Discord
 //   log|<text>          one line of the player's log: shown in the page's console
 // Everything else (keep on top the Windows way) needs the Windows app and is
 // ignored here.
@@ -31,6 +38,9 @@
   var before = null;          // the window as it was before going compact
   var port = null;            // to background.js, for the sound
   var askAt = 0;
+  var eqNow = '';             // the newest eq|... from the skin
+  var keep = {};              // the newest popup|... and discord|... (a helper started again gets them)
+  var CAPS = 'net,eq';
 
   function noop() {}
   function toExtension(o) {
@@ -41,6 +51,15 @@
   }
   function resize(o) { toExtension(Object.assign({ kind: 'resize' }, o)); }
   function toPage(text) { window.postMessage({ __mpFromHost: text }, location.origin); }
+
+  // what the helper says (through background.js)
+  try {
+    chrome.runtime.onMessage.addListener(function (m) {
+      if (m && m.kind === 'fromHelper' && typeof m.t === 'string' && /^(discord|caps)\|/.test(m.t)) {
+        toPage(m.t.lastIndexOf('caps|', 0) === 0 ? 'caps|' + CAPS + (m.t.length > 5 ? ',' + m.t.slice(5) : '') : m.t);
+      }
+    });
+  } catch (e) {}
 
   function link() {
     if (port) return port;
@@ -74,7 +93,7 @@
       if (now - askAt < 900) return;          // (the skin asks every 400 ms; once a second is plenty)
       askAt = now;
       var pt = link();
-      if (pt) { try { pt.postMessage({ kind: 'tap', on: true }); } catch (x) { port = null; } }
+      if (pt) { try { pt.postMessage({ kind: 'tap', on: true, eq: eqNow }); } catch (x) { port = null; } }
     } else if (p[0] === 'log') {
       // what the Windows app writes to player.log (starts, failures, the
       // recovery's steps): here, the page's console (View > Developer >
@@ -83,7 +102,21 @@
     } else if (p[0] === 'focus') {
       toExtension({ kind: 'focus' });
     } else if (p[0] === 'hello') {
-      toPage('caps|net');
+      toPage('caps|' + CAPS);
+      // the helper adds what it can do, once it is running (no helper: nothing more)
+      try {
+        chrome.runtime.sendMessage({ kind: 'helper', t: 'hello' }, function (caps) {
+          if (chrome.runtime.lastError) return;
+          if (typeof caps === 'string' && /^[a-z,]{1,60}$/.test(caps)) toPage('caps|' + CAPS + ',' + caps);
+        });
+      } catch (x) {}
+    } else if (p[0] === 'eq') {
+      eqNow = e.data.__mpToHost.slice(0, 200);
+      toExtension({ kind: 'eq', t: eqNow });
+    } else if (p[0] === 'popup' || p[0] === 'discord' || p[0] === 'np') {
+      var t = e.data.__mpToHost.slice(0, 64000);
+      if (p[0] === 'discord' || (p[0] === 'popup' && p[1] !== 'test')) keep[p[0]] = t;
+      toExtension({ kind: 'helper', t: t, keep: keep });
     } else if (p[0] === 'net') {
       var id = p[1] || '', url = e.data.__mpToHost.slice(5 + id.length);
       if (!/^\d{1,9}$/.test(id)) return;

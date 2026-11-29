@@ -11,6 +11,10 @@
 //      way the Windows app does (see "Sound" in skin.js):
 //          8 bytes: frames sent so far (little-endian), then the new stereo
 //          frames as 16-bit samples (left, right, left, right ...), in base64
+//   3. with the equalizer on (see "Equalizer" in skin.js), shapes the sound on
+//      the way to the speakers: preamp, ten filters and a limiter that keeps
+//      boosted bands from clipping. With it off the sound goes on untouched,
+//      as before - straight from the tab to the <audio> element.
 // It stops listening by itself after a minute in which nothing was asked for
 // and nothing was heard (the music paused), and as soon as anything about
 // playing the sound on goes wrong - the tab then plays its own sound again.
@@ -20,6 +24,8 @@ var RATE = 44100;            // what the player's analysis expects
 var FFT = 4096;              // newest frames the measuring keeps (85 ms at 48 kHz)
 var IDLE_MS = 60000;
 var T = null;                // the listening under way
+var EQ_HZ = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
+var EQ = { on: false, pre: 0, g: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };   // the newest settings
 var port = null;
 
 function noop() {}
@@ -45,7 +51,8 @@ function report(run, s, why) { post({ kind: 'state', run: run.run, tab: run.tab,
 
 chrome.runtime.onMessage.addListener(function (m, sender, reply) {
   if (!m || m.target !== 'mp-offscreen') return;
-  if (m.kind === 'start') { start(m); reply(true); }
+  if (m.kind === 'start') { eqRead(m.eq); start(m); reply(true); }
+  else if (m.kind === 'eq') { eqRead(m.eq); if (T && T.on) eqApply(T); reply(true); }
   else if (m.kind === 'stop') { stop().then(function () { reply(true); }); return true; }
   else if (m.kind === 'want') { if (T) T.wantUntil = performance.now() + 2500; reply(true); }
 });
@@ -81,10 +88,10 @@ function start(m) {
       run.el = el;
       return el.play().then(function () {
         if (T !== run) return;
-        el.onpause = function () { if (T === run) fail(run, 'playing the sound on stopped'); };
-        el.onerror = function () { if (T === run) fail(run, 'playing the sound on failed'); };
+        watchEl(run);
         // 2. measuring: each channel on its own (the measuring node mixes to mono)
         var src = ctx.createMediaStreamSource(stream), split = ctx.createChannelSplitter(2);
+        run.src = src;
         run.aL = ctx.createAnalyser();
         run.aR = ctx.createAnalyser();
         run.aL.fftSize = run.aR.fftSize = FFT;
@@ -100,6 +107,7 @@ function start(m) {
         // (keeps background.js awake while this goes on, so the sound has somewhere to go)
         run.ping = setInterval(function () { post({ kind: 'ping' }); }, 20000);
         run.on = true;
+        eqApply(run);
         var tr = stream.getAudioTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
         console.log('Music Player: listening to tab ' + run.tab + ' (' + ctx.sampleRate + ' Hz, ' +
           (st.channelCount || '?') + ' channels, output latency ' + Math.round((ctx.outputLatency || ctx.baseLatency || 0) * 1000) + ' ms)');
@@ -141,6 +149,70 @@ function fail(run, why) {
   console.warn('Music Player: listening failed: ' + why);
   if (T === run) stop();
   report(run, 'failed', why);
+}
+
+// ---- the <audio> element playing the sound on ----
+function watchEl(run) {
+  run.el.onpause = function () { if (T === run) fail(run, 'playing the sound on stopped'); };
+  run.el.onerror = function () { if (T === run) fail(run, 'playing the sound on failed'); };
+}
+
+// ---- the equalizer ----
+// eq|<0/1>|<preamp dB>|<ten bands' dB>  (checked: anything else is ignored)
+function eqRead(t) {
+  var m = /^eq\|([01])\|(-?\d{1,2})\|((?:-?\d{1,2},){9}-?\d{1,2})$/.exec(String(t || ''));
+  if (!m) return;
+  var db = function (v) { v = +v || 0; return v < -12 ? -12 : v > 12 ? 12 : v; };
+  EQ = { on: m[1] === '1', pre: db(m[2]), g: m[3].split(',').map(db) };
+}
+function eqFlat() { return EQ.pre === 0 && EQ.g.every(function (v) { return v === 0; }); }
+
+// The filters are made the first time they are wanted, and the <audio>
+// element switched between the tab's own sound and theirs.
+function eqApply(run) {
+  if (!run || !run.on || !run.src) return;
+  var want = EQ.on && !eqFlat(), ctx = run.ctx, t = ctx.currentTime;
+  if (want && !run.eq) {
+    var pre = ctx.createGain(), last = pre, bands = [];
+    EQ_HZ.forEach(function (hz, i) {
+      var f = ctx.createBiquadFilter();
+      f.type = i === 0 ? 'lowshelf' : i === EQ_HZ.length - 1 ? 'highshelf' : 'peaking';
+      f.frequency.value = hz;
+      f.Q.value = 1.1;
+      last.connect(f);
+      last = f;
+      bands.push(f);
+    });
+    // a limiter: only does anything when the boosted sound would clip
+    var lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -1.5;
+    lim.knee.value = 0;
+    lim.ratio.value = 20;
+    lim.attack.value = 0.002;
+    lim.release.value = 0.12;
+    var out = ctx.createMediaStreamDestination();
+    last.connect(lim);
+    lim.connect(out);
+    run.src.connect(pre);
+    run.eq = { pre: pre, bands: bands, out: out, live: false };
+  }
+  if (run.eq) {
+    run.eq.pre.gain.setTargetAtTime(Math.pow(10, EQ.pre / 20), t, 0.03);
+    run.eq.bands.forEach(function (f, i) { f.gain.setTargetAtTime(EQ.g[i], t, 0.03); });
+    if (run.eq.live !== want) eqRoute(run, want);
+  }
+}
+function eqRoute(run, on) {
+  var el = run.el;
+  run.eq.live = on;
+  el.onpause = el.onerror = null;        // (a new source pauses it for a moment)
+  el.srcObject = on ? run.eq.out.stream : run.stream;
+  el.play().then(function () {
+    if (T === run) watchEl(run);
+  }, function (e) {
+    if (T === run) fail(run, 'playing the sound on failed: ' + errText(e));
+  });
+  console.log('Music Player: equalizer ' + (on ? 'on' : 'off'));
 }
 
 // ---- measuring ----
