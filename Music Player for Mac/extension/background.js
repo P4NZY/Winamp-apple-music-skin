@@ -365,6 +365,8 @@ function helperLink() {
       HELPER.caps = m.t.slice(5, 60).replace(/[^a-z,]+/g, '');
       helperAnswer(HELPER.caps);
     } else if (m.t.lastIndexOf('discord|', 0) === 0) helperToPages(m.t.slice(0, 40));
+    // a command from another program on this Mac (Focus): to the player page
+    else if (m.t.lastIndexOf('ctl|', 0) === 0) helperToPages(m.t.slice(0, 400));
   });
   port.onDisconnect.addListener(function () {
     var why = chrome.runtime.lastError && chrome.runtime.lastError.message;

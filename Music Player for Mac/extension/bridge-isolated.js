@@ -55,7 +55,7 @@
   // what the helper says (through background.js)
   try {
     chrome.runtime.onMessage.addListener(function (m) {
-      if (m && m.kind === 'fromHelper' && typeof m.t === 'string' && /^(discord|caps)\|/.test(m.t)) {
+      if (m && m.kind === 'fromHelper' && typeof m.t === 'string' && /^(discord|caps|ctl)\|/.test(m.t)) {
         toPage(m.t.lastIndexOf('caps|', 0) === 0 ? 'caps|' + CAPS + (m.t.length > 5 ? ',' + m.t.slice(5) : '') : m.t);
       }
     });
@@ -113,6 +113,9 @@
     } else if (p[0] === 'eq') {
       eqNow = e.data.__mpToHost.slice(0, 200);
       toExtension({ kind: 'eq', t: eqNow });
+    } else if (p[0] === 'ctlr') {
+      // the answer to a command from another program (see onControl in skin.js)
+      toExtension({ kind: 'helper', t: e.data.__mpToHost.slice(0, 64000) });
     } else if (p[0] === 'popup' || p[0] === 'discord' || p[0] === 'np') {
       var t = e.data.__mpToHost.slice(0, 64000);
       if (p[0] === 'discord' || (p[0] === 'popup' && p[1] !== 'test')) keep[p[0]] = t;

@@ -165,6 +165,7 @@ namespace MusicPlayerApp
         bool testStarted;
         DateTime lastCrashReload = DateTime.MinValue;
         AudioFeed feed;             // sound for the visualizer (see AudioTap.cs)
+        ControlPipe control;        // commands from Focus, the focus clock (see ControlPipe.cs)
 
         public PlayerForm(Options o)
         {
@@ -266,6 +267,9 @@ namespace MusicPlayerApp
 
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
                 core.WebMessageReceived += OnWebMessage;
+                if (!opts.IsTestRun)
+                    control = new ControlPipe(SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext(),
+                        delegate(string m) { try { web.CoreWebView2.PostWebMessageAsString(m); } catch { } });
                 core.NewWindowRequested += OnNewWindow;
                 core.NavigationStarting += OnNavigationStarting;
                 core.NavigationCompleted += OnNavigationCompleted;
@@ -480,9 +484,11 @@ namespace MusicPlayerApp
             if (string.IsNullOrEmpty(msg)) return;
             // "np|" carries the song, with a small picture of its cover: it may be long
             bool song = msg.StartsWith("np|", StringComparison.Ordinal);
-            if (msg.Length > (song ? 48000 : 600)) return;
+            bool answer = msg.StartsWith("ctlr|", StringComparison.Ordinal);   // (a list of playlists may be long too)
+            if (msg.Length > (song || answer ? 48000 : 600)) return;
             if (opts.IsTestRun) testLog.AppendLine(msg.Length > 400 ? msg.Substring(0, 400).Replace('\u001f', '~') + "...[" + msg.Length + "]" : msg);
             if (song) { OnNowPlaying(msg.Substring(3)); return; }
+            if (answer) { if (control != null) control.Answer(msg); return; }
 
             string[] p = msg.Split('|');
             int a, b;
@@ -1059,6 +1065,7 @@ namespace MusicPlayerApp
             try { if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; } } catch { }
             try { if (cardSoon != null) cardSoon.Stop(); if (toast != null) toast.Close(); } catch { }
             try { if (discord != null) discord.Dispose(); } catch { }      // (closing the pipe takes the song off the profile)
+            try { if (control != null) control.Dispose(); } catch { }
             if (opts.IsTestRun) return;
             try
             {

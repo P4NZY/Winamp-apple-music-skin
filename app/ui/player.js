@@ -3062,6 +3062,49 @@ function onHostMessage(e) {
   else if (d.lastIndexOf('caps|', 0) === 0) npCaps(d.slice(5, 80));
   else if (d.lastIndexOf('discord|', 0) === 0) { NP.dc = d.slice(8, 20); syncPanel(); }
   else if (d.lastIndexOf('net|', 0) === 0) netDone(d);
+  else if (d.lastIndexOf('ctl|', 0) === 0) onControl(d);
+}
+
+// Commands from another program on this computer - Focus, the focus clock -
+// passed on by the app (Windows) or the helper (Mac), each with a number the
+// answer goes back with:
+//   ctl|<n>|play|<playlist name>   play that playlist of the library
+//   ctl|<n>|pause                  ctl|<n>|resume
+//   ctl|<n>|playlists              the names of the library's playlists
+// answered  ctlr|<n>|ok   ctlr|<n>|err|<why>   ctlr|<n>|playlists|<name>\x1f<name>...
+function onControl(d) {
+  var p = d.split('|'), id = p[1] || '', cmd = p[2] || '', arg = p.slice(3).join('|');
+  if (!/^\d{1,9}$/.test(id)) return;
+  function answer(t) { send('ctlr|' + id + '|' + t); }
+  function withPlaylists(then) {
+    if (DB.playlists) { then(DB.playlists); return; }
+    if (!authorized()) { answer('err|Music Player is not signed in to Apple Music'); return; }
+    loadPlaylists().then(then, function () { answer('err|Music Player could not load the playlists'); });
+  }
+  var playing = false;
+  try { playing = !!S.music.isPlaying; } catch (e) {}
+  if (cmd === 'pause') {
+    if (playing) ACT.pause();
+    answer('ok');
+  } else if (cmd === 'resume') {
+    if (!playing) ACT.play();
+    answer('ok');
+  } else if (cmd === 'playlists') {
+    withPlaylists(function (list) {
+      answer('playlists|' + list.map(function (x) { return String(x.n).replace(/[\x00-\x1f|]+/g, ' '); }).join('\x1f'));
+    });
+  } else if (cmd === 'play') {
+    var want = arg.trim().toLowerCase();
+    withPlaylists(function (list) {
+      var pl = null;
+      list.forEach(function (x) { if (!pl && String(x.n).trim().toLowerCase() === want) pl = x; });
+      if (!pl) { answer('err|No playlist called "' + arg.trim() + '" in Music Player'); return; }
+      if (!S.music) { answer('err|Music Player is still starting'); return; }
+      dlog('focus clock: playing ' + pl.n);
+      startQueue({ playlist: pl.id }, undefined);
+      answer('ok');
+    });
+  } else answer('err|unknown command');
 }
 
 // The window went out of sight (minimised, covered by a game) or came back.
