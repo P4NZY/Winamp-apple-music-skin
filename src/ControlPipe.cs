@@ -3,8 +3,8 @@
 // Focus, the focus clock, starts a playlist when a focus session starts and
 // pauses the music for breaks. It opens the named pipe
 // "MusicPlayer.control.<user name>", writes one line - play|<playlist name>,
-// pause, resume or playlists - and reads one line back: ok, err|<why>, or
-// playlists|<names separated by 0x1F>. The page does the work (onControl in
+// pause, resume, now and the like (see onControl in player.js) - and reads
+// one line back. The page does the work (onControl in
 // player.js); this passes the line on as ctl|<n>|<line> and sends the page's
 // ctlr|<n>|<answer> back down the pipe.
 //
@@ -21,6 +21,10 @@ namespace MusicPlayerApp
     internal sealed class ControlPipe : IDisposable
     {
         public static string PipeName { get { return "MusicPlayer.control." + Environment.UserName; } }
+
+        // what the page answers to (see onControl in player.js)
+        static readonly string[] Verbs = { "play", "pause", "resume", "toggle", "stop", "prev", "next",
+                                           "seek", "volume", "playlists", "now" };
 
         readonly SynchronizationContext ui;
         readonly Action<string> toPage;             // called on the window's thread
@@ -50,7 +54,7 @@ namespace MusicPlayerApp
                     if (stopped) { pipe.Dispose(); return; }
                     string line = ReadLine(pipe);
                     string verb = line == null ? "" : line.Split('|')[0];
-                    if (verb != "play" && verb != "pause" && verb != "resume" && verb != "playlists")
+                    if (Array.IndexOf(Verbs, verb) < 0)
                     {
                         Reply(pipe, "err|unknown command");
                         continue;

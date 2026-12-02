@@ -102,13 +102,15 @@ func readAll(_ fd: Int32, _ n: Int) -> Data? {
 // --------------------------------------------------- other programs (Focus) --
 // Focus, the focus clock, starts a playlist when a focus session starts and
 // pauses the music for breaks. It connects to a socket that only this user
-// can open, writes one line - play|<playlist name>, pause, resume or
-// playlists - and reads one line back: ok, err|<why> or playlists|<names
-// separated by 0x1F>. The page does the work (onControl in skin.js); this
+// can open, writes one line - play|<playlist name>, pause, resume, now and
+// the like (see onControl in skin.js for the list) - and reads one line back.
+// Focus's MUSIC CONTROL deck asks "now" about once a second while it shows. The page does the work (onControl in skin.js); this
 // passes the line on as ctl|<n>|<line> and the answer back from ctlr|<n>|...
 enum Control {
     static let path = NSHomeDirectory() + "/Library/Application Support/Music Player/control.sock"
     static var waiting: [String: Int32] = [:]        // (main thread only)
+    static let verbs: Set<String> = ["play", "pause", "resume", "toggle", "stop", "prev", "next",
+                                     "seek", "volume", "playlists", "now"]
     static var next = 1
 
     static func start() {
@@ -158,7 +160,7 @@ enum Control {
         }
         guard let end = got.firstIndex(of: 10),
               let line = String(bytes: got[..<end], encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              ["play", "pause", "resume", "playlists"].contains(String(line.split(separator: "|", maxSplits: 1).first ?? ""))
+              Control.verbs.contains(String(line.split(separator: "|", maxSplits: 1).first ?? ""))
         else {
             _ = writeAll(c, Data("err|unknown command\n".utf8))
             close(c)
