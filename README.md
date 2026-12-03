@@ -8,6 +8,15 @@ Looking for Spotify and SoundCloud? The same player for those is [Stream Player]
 
 ## Features
 
+- **Two layouts.** The full player opens as **the terminal** (音響端末, V2), laid out like a cyberdeck:
+  - a rail of function keys down the left: F1 folds the library away, F2 to F4 switch the lyrics, visualizer and queue, F5 fills the window with the visualizer, F6 opens themes and settings, F7 Apple Music's own pages, F8 the compact player
+  - the library in the middle
+  - the song playing on the right, on a spinning data disc, with the clock and the keys, and the visualizer, lyrics and queue under them
+  - a ticker, search, readouts and (Mac) the equalizer along the top, and the timeline along the bottom
+  - a short start-up sequence when it opens (you can switch it off)
+  - in a small window the library becomes a drawer and the song a bar along the top
+
+  **V1**, the last switch in THEMES, brings back the classic layout described below.
 - **Deck:** time display, level meter, transport keys and volume across the top. Click the small meter to change what it shows: rows of lamps, classic green-to-red bars, or an oscilloscope.
 - **Library:** your playlists, songs, albums and artists, plus search across the whole Apple Music catalog. Songs you add to your library or to a playlist sync to your other devices.
 - **Visualizer panel:** 15 WebGL effects (waves, stars, tunnel, plasma, sakura, fireworks and more) that move with the music.
@@ -16,7 +25,7 @@ Looking for Spotify and SoundCloud? The same player for those is [Stream Player]
 - **Tempo on the deck:** the song display shows the song's BPM where Winamp showed the bitrate. Apple doesn't publish tempos, so the player works it out itself from the song's 30-second preview, once per song, and remembers it. It shows "— BPM" while it is working, and for songs it can't time: ones with no steady beat, and your own uploads (they have no preview).
 - **Recommendations:** GET RECOMMENDATIONS under the queue opens a small window of eight songs that go with the one playing. The player picks them itself instead of asking Apple Music: songs by related artists (from Deezer's public catalog, no account or key needed) and songs in your library by those artists, ranked by how closely the artist is related, genres in common, tempo, era and how well known the song is. Play one now, next or at the end of the queue, or right-click it for the song menu (add to your library or a playlist). MORE shows eight others.
 - **Your own playlist order:** drag playlists, or use Alt+↑ / Alt+↓. RESET goes back to Apple's order.
-- **18 colour themes**, including Hatsune Miku, Kasane Teto and Ado, and an **Album cover** theme that takes its colours from the cover of the song playing and glides to the next song's, with the cover itself, blurred, behind the player.
+- **22 colour themes**, including four cyberpunk ones with details of their own: Terminal, VFD (aqua glass, amber lamps), Hazard (yellow frames, hazard stripes, split-colour titles) and Neon Noir (neon frames, chrome titles). In V1 they dress the classic layout as a cyberdeck. Also Hatsune Miku, Kasane Teto and Ado, and an **Album cover** theme that takes its colours from the cover of the song playing and glides to the next song's, with the cover itself, blurred, behind the player.
 - **Themes of your own:** pick every colour, the lettering (a few fonts every computer has, or a font file of your own), and pictures: a photo, a moving GIF or a short video behind the whole player, and one of its own for each part if you like (the compact player, the top with the deck, the library, the list, the lyrics, the queue), picked on a little map of the player. Drag on a picture to choose which part of it shows, scroll to zoom; fill, fit, stretch or tile it, mirror it, and set its tint, blur, brightness, colour strength and how see-through the displays over it are. EXPORT saves a theme as one `.mpskin` file, pictures and font included, and IMPORT opens it on your other computer, Windows or Mac.
 - **While you play something else:** a small "now playing" card slides into a corner of the screen when the song changes, over whatever is in front: on Windows including a game set to windowed fullscreen, on a Mac including a full-screen app. And, if you switch it on, the song shows on your Discord profile (see [Discord](#discord)).
 - **Equalizer** (Mac): ten bands and a preamp, with presets (rock, pop, dance, bass, treble, vocal, classical), under THEMES. It shapes the music on its way to the speakers, using the same listening the visualizer uses. Windows can't offer it: the app only hears what WebView2 plays and can't change it.
