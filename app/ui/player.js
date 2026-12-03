@@ -5326,21 +5326,55 @@ function clearBody(kind) {
   ui.bBody.className = 'mpb-body';
   ui.bBody.replaceChildren();
   ui.bBody.scrollTop = 0;
+  ui.browser.removeAttribute('data-fold');
 }
 
 // head: {title, jp, meta, art, canPlay}
+// o.kind ('PLAYLIST', 'ALBUM') with o.art: an album's or a playlist's own
+// page, which gets the big header (data-hero): a large cover, its colours
+// glowing behind, the keys under the name. heroFold folds it to the small
+// bar while the list is scrolled down.
+var HERO_PX = 168;
 function setHead(o) {
+  var hero = !!(o.kind && o.art), url = o.art ? artUrl(o.art, hero ? HERO_PX : 56) : '';
   ui.bBack.hidden = !B.hist.length;
   ui.bTitle.textContent = o.title || '';
   ui.bTitleJp.textContent = o.jp || '';
+  ui.bKindEn.textContent = o.kind || '';
+  ui.bKindJp.textContent = o.kind ? o.jp || '' : '';
   ui.bMeta.textContent = o.meta || '';
-  if (o.art) { ui.bArt.setAttribute('src', artUrl(o.art, 56)); ui.bArt.hidden = false; }
+  if (url) { ui.bArt.setAttribute('src', url); ui.bArt.hidden = false; }
   else { ui.bArt.hidden = true; ui.bArt.removeAttribute('src'); }
+  if (hero) {
+    ui.browser.setAttribute('data-hero', '1');
+    ui.bHead.style.setProperty('--mpb-glow', 'url("' + url.replace(/["\\\s]/g, '') + '")');
+  } else {
+    ui.browser.removeAttribute('data-hero');
+    ui.browser.removeAttribute('data-fold');
+    ui.bHead.style.removeProperty('--mpb-glow');
+  }
   ui.bPlay.disabled = ui.bShuffle.disabled = !o.canPlay;
   ui.bActions.style.display = o.hideActions ? 'none' : '';
   syncAddKey();
 }
 function setMeta(text) { ui.bMeta.textContent = text; }
+
+// The big header folds to the small bar once the list is scrolled down a
+// little, and opens again at the top. It folds only if the list still scrolls
+// afterwards (the bar is about 125px shorter), so a short list can't flick
+// between the two.
+function heroFold() {
+  var b = ui.browser, body = ui.bBody;
+  if (!b || !body) return;
+  var fold = b.getAttribute('data-fold') === '1', want = fold;
+  if (b.getAttribute('data-hero') !== '1') want = false;
+  else if (!fold && body.scrollTop > 40 && body.scrollHeight - body.clientHeight > 240) want = true;
+  else if (fold && body.scrollTop < 8) want = false;
+  if (want === fold) return;
+  if (want) b.setAttribute('data-fold', '1'); else b.removeAttribute('data-fold');
+  // the list is now taller or shorter: let it fill the rows it shows
+  requestAnimationFrame(function () { if (B.vlist) B.vlist.update(false); });
+}
 
 function showMsg(big, small, key) {
   clearBody('msg');
@@ -6122,7 +6156,7 @@ function viewCollection(v, tok) {
   }
   function draw(list, done) {
     if (tok !== B.token) return;
-    setHead({ title: v.name, jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art || '', canPlay: list.length > 0,
+    setHead({ title: v.name, kind: isPl ? 'PLAYLIST' : 'ALBUM', jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art || '', canPlay: list.length > 0,
               meta: (v.artist ? v.artist + '  ·  ' : '') + songsMeta(list.length, list) + (done ? '' : '  (loading)') });
     if (done && !list.length) { showMsg('EMPTY', isPl ? 'This playlist has no songs yet.' : 'No songs found.'); return; }
     var q = {}; q[opt] = v.id;
@@ -6147,7 +6181,7 @@ function viewCollection(v, tok) {
     }
     return;
   }
-  setHead({ title: v.name, jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art, meta: 'loading...' });
+  setHead({ title: v.name, kind: isPl ? 'PLAYLIST' : 'ALBUM', jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art, meta: 'loading...' });
   showMsg('LOADING', '読込中');
   loadTracks(v.kind, v.id, function (part) { draw(part, false); })
     .then(function (list) { draw(list, true); })
@@ -7717,6 +7751,9 @@ function buildApp() {
   ui.bTitle = h('span', { class: 'tx' });
   ui.bTitleJp = jp('');
   ui.bMeta = h('div', { class: 'mpb-meta', lang: 'ja' });
+  ui.bKindEn = h('span', { text: '' });
+  ui.bKindJp = jp('');
+  ui.bKind = h('div', { class: 'mpb-kind' }, ui.bKindEn, ui.bKindJp);     // PLAYLIST プレイリスト, over the name in the big header
   ui.bPlay = textKey('playview', 'PLAY', '再生', 'Play from the top (or from the selected song)', I.play);
   ui.bShuffle = textKey('shuffleview', 'SHUFFLE', null, 'Play in random order', I.shuffle);
   // on Apple's own albums and playlists: add the whole thing to the library
@@ -7724,9 +7761,9 @@ function buildApp() {
   ui.bAdd = h('button', { class: 'mp-key mpc-lib', 'data-act': 'addview', type: 'button', hidden: true, 'data-done': '0',
     title: 'Add this to your library (it shows up on your other devices too)' }, svg(I.plus), ui.bAddLabel, jp('追加'));
   ui.bActions = h('div', { class: 'mpb-actions' }, ui.bAdd, ui.bPlay, ui.bShuffle);
-  var head = h('div', { class: 'mpb-head' },
+  var head = ui.bHead = h('div', { class: 'mpb-head' },
     ui.bBack, ui.bArt,
-    h('div', { class: 'mpb-titles' }, h('div', { class: 'mpb-title' }, ui.bTitle, ui.bTitleJp), ui.bMeta),
+    h('div', { class: 'mpb-titles' }, ui.bKind, h('div', { class: 'mpb-title' }, ui.bTitle, ui.bTitleJp), ui.bMeta),
     ui.bActions);
   head.addEventListener('click', onActClick);
   var cols = h('div', { class: 'mpb-cols' },
@@ -7737,6 +7774,7 @@ function buildApp() {
   ui.bBody.addEventListener('dblclick', onBodyClick);
   ui.bBody.addEventListener('contextmenu', onBodyMenu);
   ui.bBody.addEventListener('scroll', closeMenu, { passive: true });
+  ui.bBody.addEventListener('scroll', heroFold, { passive: true });
   ui.toastText = h('span');
   ui.toast = h('div', { class: 'mpb-toast', role: 'status', 'data-show': '0' }, ui.toastText);
   ui.browser = h('section', { class: 'mpa-browser only-full', 'data-kind': 'msg', 'aria-label': 'Browser' },
