@@ -247,7 +247,7 @@ var COVER = {
   pal: null,            // the six colours from that cover (null: none, the last built-in theme stands in)
   jpeg: '',             // a small copy of the cover, for the app's "now playing" card
   big: '',              // address of the copy shown, blurred, behind the player
-  from: null, to: null, t0: 0, raf: 0, tok: 0, n: 0
+  from: null, to: null, t0: 0, raf: 0, tok: 0, n: 0, last: 0
 };
 
 function themeNow() {
@@ -302,6 +302,7 @@ function ownVars(t) {
 
 function applyTheme() {
   var t = themeNow(), pin = floatOk() ? '1' : '0', own = (t.user || t.live) ? ownVars(t) : null, sig = own ? own.join('|') : '';
+  var font = own ? own[8] + '|' + own[9] : '';           // (the lettering alone: see fitClock below)
   // the page's <html>, and the floating compact player's (Mac) when it is open
   [document.documentElement, FLOAT.win && FLOAT.win.document.documentElement].forEach(function (root) {
     if (!root) return;
@@ -312,7 +313,10 @@ function applyTheme() {
     if (root.__mpOwn !== sig || (sig && !root.style.getPropertyValue('--mp-shell-a'))) {
       OWN_VARS.forEach(function (name, i) { if (own && own[i]) root.style.setProperty(name, own[i]); else root.style.removeProperty(name); });
       root.__mpOwn = sig;
-      if (root === document.documentElement) setTimeout(fitClock, 0);      // other lettering can be wider
+      // other lettering can be wider: the clock is fitted again - but not for
+      // new colours alone ("Album cover" changes them many times a second
+      // while it glides, and fitting the clock means measuring the page)
+      if (root === document.documentElement && root.__mpFont !== font) { root.__mpFont = font; setTimeout(fitClock, 0); }
     }
   });
   // the page shows a plate saying where the player went while it floats
@@ -662,9 +666,22 @@ function dropFont(key) {
 // video cannot be a CSS background, so that one is an element of its own
 // (ui.bgv), laid out by the same variables.
 var PHOTO_VARS = ['--mp-photo', '--mp-photo-x', '--mp-photo-y', '--mp-photo-k', '--mp-photo-tint', '--mp-photo-blur', '--mp-glass', '--mp-photo-fx', '--mp-photo-flip'];
-// the colour knobs of a picture, as a CSS filter
+// the blur and the colour knobs of a picture, as a CSS filter - "none" when
+// they leave it as it is (a filter that changes nothing still costs a pass
+// of the graphics card)
 function photoFilter(p) {
-  return 'brightness(' + ((p.bright || 100) / 100).toFixed(2) + ') saturate(' + ((p.sat === 0 ? 0 : p.sat || 100) / 100).toFixed(2) + ')';
+  var b = (p.bright || 100) / 100, s = (p.sat === 0 ? 0 : p.sat || 100) / 100, out = [];
+  if (p.blur > 0) out.push('blur(' + p.blur + 'px)');
+  if (b !== 1) out.push('brightness(' + b.toFixed(2) + ')');
+  if (s !== 1) out.push('saturate(' + s.toFixed(2) + ')');
+  return out.join(' ') || 'none';
+}
+// Blurred this much (16 px or more, as it shows: a picture shown smaller is
+// blurred less on screen), a picture looks the same through the displays'
+// own blur of what is behind them (player.css, "like smoked glass") - which
+// costs the graphics card work at every frame the meter or a list moves.
+function photoSoft(p) {
+  return p.blur * (p.fit === 'tile' ? 1 : p.size / 100) >= 16;
 }
 function applyPhoto(t) {
   var app = ui.app;
@@ -687,6 +704,8 @@ function applyPhoto(t) {
     app.removeAttribute('data-photo');
     app.removeAttribute('data-photo-kind');
   }
+  // (the displays need not blur it again: see photoSoft)
+  if (on && photoSoft(p)) app.setAttribute('data-photo-soft', '1'); else app.removeAttribute('data-photo-soft');
   bgVideo(video ? rec.url : '');
 }
 
@@ -697,14 +716,14 @@ function applyPhoto(t) {
 var AR_VARS = ['--ar-pic', '--ar-x', '--ar-y', '--ar-k', '--ar-tint', '--ar-b', '--ar-fx'];
 function applyAreas(t) {
   if (!ui.app || !ui.ar) return;
-  var own = !!(t.user || t.live), glass = '';
+  var own = !!(t.user || t.live), glass = '', soft = false;
   Object.keys(ui.ar).forEach(function (k) {
     var layer = ui.ar[k], p = own ? areaPhoto(t, k) : null, rec = p ? USER.photos[p.key] : null, on, video, vals, sig;
     if (p && !rec) loadPhoto(p.key);
     on = !!(p && rec && rec.url);
     video = on && p.kind === 'video';
     vals = on ? [video ? 'none' : 'url("' + rec.url + '")', p.x + '%', p.y + '%', (p.size / 100).toFixed(2), p.tint + '%', p.blur + 'px', photoFilter(p)] : null;
-    if (on && k === 'top') glass = (1 - p.glass / 100).toFixed(2);
+    if (on && k === 'top') { glass = (1 - p.glass / 100).toFixed(2); soft = photoSoft(p); }
     sig = on ? [p.fit, p.kind, p.flip ? 1 : 0, rec.url].concat(vals).join('|') : '';
     if (layer.__mpSig === sig) return;
     layer.__mpSig = sig;
@@ -718,6 +737,13 @@ function applyAreas(t) {
   });
   if (ui.app.style.getPropertyValue('--mp-glass-top') !== glass) {
     if (glass) ui.app.style.setProperty('--mp-glass-top', glass); else ui.app.style.removeProperty('--mp-glass-top');
+  }
+  // the displays on the top need not blur its picture again either (see
+  // photoSoft) - as long as whatever shows around that picture, the one
+  // behind the whole player, is soft too
+  soft = soft && (!ui.app.hasAttribute('data-photo') || ui.app.hasAttribute('data-photo-soft'));
+  if (soft !== ui.app.hasAttribute('data-ar-top-soft')) {
+    if (soft) ui.app.setAttribute('data-ar-top-soft', '1'); else ui.app.removeAttribute('data-ar-top-soft');
   }
   bgvSync();
 }
@@ -1717,14 +1743,15 @@ function coverLook() {
   return t;
 }
 // Head for those colours: at once while the theme is not in use (or nobody is
-// looking), gliding over about a second while it is.
+// looking: the window out of sight, or Apple's pages in front), gliding over
+// about a second while it is.
 function coverAim() {
   var to = coverLook(), same = true, was = {};
   COLOURS.forEach(function (c) { was[c[0]] = COVER.t[c[0]]; if (was[c[0]] !== to[c[0]]) same = false; });
   if (to.photo) { COVER.t.photo = to.photo; USER.photos.cover = { url: COVER.big, blob: null, saved: true }; }
   else delete COVER.t.photo;
   coverSwatch(to);
-  if (S.theme !== 'cover' || USER.draft || !S.seen || same) {
+  if (S.theme !== 'cover' || USER.draft || !coverSeen() || same) {
     COLOURS.forEach(function (c) { COVER.t[c[0]] = to[c[0]]; });
     COVER.from = COVER.to = null;
     if (S.theme === 'cover' && !USER.draft) retheme();
@@ -1736,18 +1763,27 @@ function coverAim() {
   applyTheme();                                          // the picture behind changes now; the colours follow
   if (!COVER.raf) COVER.raf = nextFrame(coverStep);
 }
+// the glide is worth drawing: the player is in sight, and so is the deck
+function coverSeen() { return S.seen && deckShown() && !drawDoc().hidden; }
 function coverStep(now) {
   COVER.raf = 0;
   if (!COVER.to) return;
   if (!COVER.t0) COVER.t0 = now;
-  var k = S.seen ? Math.min(1, Math.max(0, (now - COVER.t0) / 900)) : 1, e = k * k * (3 - 2 * k), on = S.theme === 'cover' && !USER.draft;
+  var k = coverSeen() ? Math.min(1, Math.max(0, (now - COVER.t0) / 900)) : 1, e, on;
+  // about 30 steps a second are smooth enough for colours: every step
+  // restyles the whole page, and a 120 Hz screen would ask for four times
+  // as many (the glide takes as long all the same: it goes by the clock)
+  if (k < 1 && now - COVER.last < 30) { COVER.raf = nextFrame(coverStep); return; }
+  COVER.last = now;
+  e = k * k * (3 - 2 * k);
+  on = S.theme === 'cover' && !USER.draft;
   COLOURS.forEach(function (c) { COVER.t[c[0]] = k === 1 ? COVER.to[c[0]] : mixHex(COVER.to[c[0]], COVER.from[c[0]], e); });
   if (on) {
     applyTheme();
     vizColors();
     vzColors();
     kickViz();
-    if (k === 1 || ++COVER.n % 8 === 0) notifyHost();     // the title bar follows in a few steps
+    if (k === 1 || ++COVER.n % 4 === 0) notifyHost();     // the title bar follows in a few steps
   }
   if (k < 1) { COVER.raf = nextFrame(coverStep); return; }
   COVER.from = COVER.to = null;
@@ -2053,6 +2089,7 @@ function bindMusic(m) {
   on('playbackTimeDidChange', refreshTime);
   on('playbackTimeDidChange', clockSample);   // measure the precise clock at every tick, lyrics on screen or not
   on('playbackTimeDidChange', rcTick);        // and keep the note of where the music is (see "Coming back from a playback failure")
+  on('playbackTimeDidChange', lyKick);        // (paused, the music moved by hand: the lyrics follow it - see lyKick)
   on('playbackDurationDidChange', refreshTime);
   on('queueItemsDidChange', onQueue);
   on('queuePositionDidChange', function () { refreshItem(); });
@@ -2564,8 +2601,9 @@ function refreshTime() {
   var text = idle ? '--:--' : (S.remaining && d ? '-' + clock(Math.max(0, d - t)) : clock(t));
   if (ui.time.textContent !== text) ui.time.textContent = text;
   if (S.dragSeek === null) setSlider(ui.seek, d ? t / d : 0);
-  ui.seek.setAttribute('data-disabled', idle || !d ? '1' : '0');
-  ui.seek.setAttribute('aria-valuetext', fmt(t) + ' of ' + fmt(d));
+  // (this runs several times a second: only what changed is written)
+  setAttr(ui.seek, 'data-disabled', idle || !d ? '1' : '0');
+  setAttr(ui.seek, 'aria-valuetext', fmt(t) + ' of ' + fmt(d));
   if (S.dragSeek === null) npSync();
 }
 
@@ -2694,40 +2732,66 @@ function setMarquee(text, force) {
 }
 
 // ------------------------------------------------------------------ queue ----
+// The queue on screen: what its rows were made from (sig: everything they
+// show, in one string), the rows by place in the queue, and the one marked as
+// playing. The player says "the queue changed" often, and going between the
+// full and the compact player asks for the queue again too, while a long
+// queue is thousands of rows: they are only made again when what they show
+// is not the same.
+var QV = { sig: null, rows: [], cur: null };
 function renderQueue() {
   if (!ui.app) return;
   var items = queueItems(), list = ui.list;
   if (!items.length) {
-    list.replaceChildren(h('div', { class: 'mpc-empty' },
-      h('div', { text: 'The queue is empty. Play a song, album or playlist from your library and it shows up here.' })));
+    if (QV.sig !== '') {
+      QV.sig = '';
+      QV.rows = [];
+      QV.cur = null;
+      list.replaceChildren(h('div', { class: 'mpc-empty' },
+        h('div', { text: 'The queue is empty. Play a song, album or playlist from your library and it shows up here.' })));
+    }
     ui.count.textContent = '';
     ui.total.textContent = '0曲';
     refreshChips();
     return;
   }
-  var keep = list.scrollTop, frag = document.createDocumentFragment(), total = 0, max = Math.min(items.length, 3000);
-  for (var i = 0, rec, wasRec = false; i < max; i++) {
-    var info = itemInfo(items[i]);
+  var total = 0, max = Math.min(items.length, 3000), infos = [], ids = [], recs = [], sig = [items.length], i, info;
+  for (i = 0; i < max; i++) {
+    info = infos[i] = itemInfo(items[i]);
+    ids[i] = rcItemId(items[i]);
+    recs[i] = isRecItem(items[i], info);
     total += info.dur;
-    // a bar where songs from GET RECOMMENDATIONS start (not when the whole queue is theirs)
-    rec = isRecItem(items[i], info);
-    if (rec && !wasRec && i > 0) frag.appendChild(h('div', { class: 'mpc-sep', 'aria-hidden': 'true' },
-      h('span', { class: 'mpc-sep-t', text: 'RECOMMENDED' }), jp('おすすめ'), h('span', { class: 'mpc-sep-line' })));
-    wasRec = rec;
-    frag.appendChild(h('div', { class: 'mpc-row', 'data-i': String(i), 'data-id': rcItemId(items[i]), role: 'option' },
-      h('span', { class: 'n', text: (i + 1) + '.' }),
-      h('span', { class: 't', text: (info.artist ? info.artist + ' - ' : '') + info.title }),
-      h('span', { class: 'd', text: info.dur ? fmt(info.dur) : '' })));
+    sig.push(ids[i], recs[i] ? 1 : 0, info.artist, info.title, info.dur);
   }
-  list.replaceChildren(frag);
-  ui.count.textContent = items.length + (items.length === 1 ? ' TRACK' : ' TRACKS');
-  ui.total.textContent = items.length + '曲 / ' + fmt(total);     // 曲 = songs
+  sig = sig.join('\u001f');
+  var made = sig !== QV.sig, keep = 0;
+  if (made) {
+    var frag = document.createDocumentFragment(), rows = [];
+    keep = list.scrollTop;
+    for (i = 0; i < max; i++) {
+      info = infos[i];
+      // a bar where songs from GET RECOMMENDATIONS start (not when the whole queue is theirs)
+      if (recs[i] && i > 0 && !recs[i - 1]) frag.appendChild(h('div', { class: 'mpc-sep', 'aria-hidden': 'true' },
+        h('span', { class: 'mpc-sep-t', text: 'RECOMMENDED' }), jp('おすすめ'), h('span', { class: 'mpc-sep-line' })));
+      frag.appendChild(rows[i] = h('div', { class: 'mpc-row', 'data-i': String(i), 'data-id': ids[i], role: 'option' },
+        h('span', { class: 'n', text: (i + 1) + '.' }),
+        h('span', { class: 't', text: (info.artist ? info.artist + ' - ' : '') + info.title }),
+        h('span', { class: 'd', text: info.dur ? fmt(info.dur) : '' })));
+    }
+    list.replaceChildren(frag);
+    QV.sig = sig;
+    QV.rows = rows;
+    QV.cur = null;
+  }
+  var count = items.length + (items.length === 1 ? ' TRACK' : ' TRACKS'), sum = items.length + '曲 / ' + fmt(total);     // 曲 = songs
+  if (ui.count.textContent !== count) ui.count.textContent = count;
+  if (ui.total.textContent !== sum) ui.total.textContent = sum;
   refreshChips();
   // a new queue, or a new song playing: show it; songs added or moved: stay
   // where the listener was looking
   var key = curKey();
   if (key !== S.queueKey) { S.queueKey = key; markCurrent(true); }
-  else { list.scrollTop = keep; markCurrent(false); }
+  else { if (made) list.scrollTop = keep; markCurrent(false); }
 }
 
 // Songs queued from the recommendations window, by their ids (catalog and
@@ -2753,11 +2817,11 @@ function curKey() {
 
 function markCurrent(scroll) {
   if (!ui.list) return;
-  var idx = curIndex(), old = ui.list.querySelector('.mpc-row[data-cur="1"]');
-  var row = idx >= 0 ? ui.list.querySelector('.mpc-row[data-i="' + idx + '"]') : null;
+  var idx = curIndex(), old = QV.cur, row = idx >= 0 ? QV.rows[idx] || null : null;
   if (old && old !== row) old.removeAttribute('data-cur');
+  QV.cur = row;
   if (row) {
-    row.setAttribute('data-cur', '1');
+    if (row !== old) row.setAttribute('data-cur', '1');
     if (scroll && deckShown() && S.showPl) {
       try { row.scrollIntoView({ block: 'nearest' }); } catch (e) {}
     }
@@ -2777,8 +2841,13 @@ function onListClick(e) {
 function setSlider(el, v) {
   v = clamp01(v || 0);
   el._v = v;
-  el.style.setProperty('--v', v.toFixed(4));
-  el.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+  var s = v.toFixed(4);
+  if (el.style.getPropertyValue('--v') !== s) el.style.setProperty('--v', s);
+  setAttr(el, 'aria-valuenow', String(Math.round(v * 100)));
+}
+// an attribute, written only when it is not that already
+function setAttr(el, name, value) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
 function makeSlider(label, onInput, onCommit) {
@@ -2786,12 +2855,16 @@ function makeSlider(label, onInput, onCommit) {
     class: 'mp-slider', role: 'slider', tabindex: '0', 'aria-label': label,
     'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0'
   }, h('div', { class: 'mp-slider-fill' }), h('div', { class: 'mp-slider-thumb mp-key' }));
-  var dragging = false;
+  var dragging = false, box = null, thumb = 28;
 
+  // where the slider is and how wide its knob: measured once as a drag starts,
+  // not at every move of the pointer (each time would mean measuring the page)
+  function measure() {
+    box = el.getBoundingClientRect();
+    thumb = parseFloat(getComputedStyle(el).getPropertyValue('--thumb')) || 28;
+  }
   function ratioAt(e) {
-    var r = el.getBoundingClientRect();
-    var thumb = parseFloat(getComputedStyle(el).getPropertyValue('--thumb')) || 28;
-    return clamp01((e.clientX - r.left - thumb / 2) / Math.max(1, r.width - thumb));
+    return clamp01((e.clientX - box.left - thumb / 2) / Math.max(1, box.width - thumb));
   }
   function disabled() { return el.getAttribute('data-disabled') === '1'; }
 
@@ -2799,6 +2872,7 @@ function makeSlider(label, onInput, onCommit) {
     if (e.button !== 0 || disabled()) return;
     dragging = true;
     try { el.setPointerCapture(e.pointerId); } catch (x) {}
+    measure();
     var v = ratioAt(e);
     setSlider(el, v);
     onInput(v);
@@ -3472,8 +3546,10 @@ function tempoFft(re, im) {
 
 // The tempo of a clip (mono, at TEMPO.rate). Resolves with {bpm, sure} -
 // sure: false when there is no steady beat to speak of - or null for a clip
-// that is too short or silent. Works in slices of about 20 ms, so the
-// displays keep moving meanwhile.
+// that is too short or silent. Works in slices of about 5 ms, in the page's
+// spare moments where it has them, so the displays keep moving meanwhile
+// (on a slow computer, or with three clips at once, a fixed number of steps
+// a slice could take long enough to make them stutter).
 function tempoAnalyse(x) {
   var N = TEMPO.N, hop = TEMPO.hop, nb = TEMPO.bands, rate = TEMPO.rate, i;
   var T = Math.floor((x.length - N) / hop) + 1;
@@ -3490,8 +3566,8 @@ function tempoAnalyse(x) {
   var prev = new Float32Array(nb), cur = new Float32Array(nb), on = new Float32Array(T), t = 0;
   return new Promise(function (done) {
     function slice() {
-      var stop = Math.min(T, t + 400), k, j, e, a, z, o, flux, sw;
-      for (; t < stop; t++) {
+      var stop = performance.now() + 5, k, j, e, a, z, o, flux, sw;
+      for (; t < T && performance.now() < stop; t++) {
         o = t * hop;
         for (i = 0; i < N; i++) re[rev[i]] = x[o + i] * g * win[i];
         im.fill(0);
@@ -3507,8 +3583,9 @@ function tempoAnalyse(x) {
         sw = prev; prev = cur; cur = sw;
         on[t] = flux;
       }
-      if (t < T) setTimeout(slice, 0);
-      else done(tempoFromOnsets(on, rate / hop));
+      if (t >= T) done(tempoFromOnsets(on, rate / hop));
+      else if (window.requestIdleCallback) window.requestIdleCallback(slice, { timeout: 100 });
+      else setTimeout(slice, 0);
     }
     slice();
   });
@@ -4750,13 +4827,22 @@ var LY = {
   state: 'idle',        // idle | empty (nothing playing) | loading | ready | none | error
   data: null,           // {lines, synced, hasRo, hasTr, writers, lang}
   cache: {}, cached: [],
-  token: 0, rows: [], active: -1, raf: 0, last: 0, userAt: -1e9
+  token: 0, rows: [], active: -1, raf: 0, last: 0, userAt: -1e9,
+  drawn: null, at: -1   // the lyrics last followed, and the place in the song they were drawn for
 };
 
 function lyVisible() { return !!ui.lyPanel && S.showLyr && deckShown(); }
+// The lyrics follow the song while it plays. Paused, a single look does: one
+// more only when the lines are new or the music was moved (a seek) - this is
+// asked every second (the safety net) and at every move of the music.
 function lyKick() {
-  if (!LY.raf && lyVisible() && S.seen && LY.data && LY.data.synced && !drawDoc().hidden) LY.raf = nextFrame(lyFrame);
+  if (LY.raf || !lyVisible() || !S.seen || !LY.data || !LY.data.synced || drawDoc().hidden) return;
+  if (S.state !== 'play' && LY.drawn === LY.data && LY.at === lyTime()) return;
+  LY.raf = nextFrame(lyFrame);
 }
+// the place in the song the lyrics are drawn for
+// (LY.testTime: a made-up position, so the following can be checked without playing)
+function lyTime() { return (typeof LY.testTime === 'number' ? LY.testTime : songTime()) + 0.06; }
 
 function ttTime(s) {                    // "5.932", "1:21.726", "1:02:03.5" -> seconds
   if (!s) return -1;
@@ -4915,6 +5001,7 @@ function lyShow(data) {
   LY.state = 'ready';
   LY.active = -1;
   LY.rows = [];
+  LY.drawn = null;                    // (new lines: none of them lit yet, also while paused)
   var frag = document.createDocumentFragment();
   data.lines.forEach(function (ln, i) {
     var t = h('div', { class: 'mpl-t' }), words = null;
@@ -4961,12 +5048,16 @@ function lySyncKeys() {
 function lyFrame(now) {
   LY.raf = 0;
   if (!lyVisible() || !S.seen || !LY.data || !LY.data.synced || drawDoc().hidden) return;
-  LY.raf = nextFrame(lyFrame);
-  if (now - LY.last < 30) return;
+  // (about 33 looks a second while the music plays; paused, this one: see lyKick)
+  if (S.state === 'play') {
+    LY.raf = nextFrame(lyFrame);
+    if (now - LY.last < 30) return;
+  }
   LY.last = now;
   clockSample();
-  // (LY.testTime: a made-up position, so the following can be checked without playing)
-  var L = LY.data.lines, t = (typeof LY.testTime === 'number' ? LY.testTime : songTime()) + 0.06, i = LY.active, lo, hi, mid;
+  var L = LY.data.lines, t = lyTime(), i = LY.active, lo, hi, mid;
+  LY.drawn = LY.data;
+  LY.at = t;
   if (i < 0 || i >= L.length || t < L[i].b || (i + 1 < L.length && t >= L[i + 1].b)) {
     lo = 0; hi = L.length - 1; i = -1;
     while (lo <= hi) { mid = (lo + hi) >> 1; if (L[mid].b <= t) { i = mid; lo = mid + 1; } else hi = mid - 1; }
@@ -5036,6 +5127,7 @@ var DB = {
   songsState: 'idle',   // idle | loading | done
   tracks: {},           // 'playlist:<id>' / 'album:<id>' -> songs
   artistAlbums: {},     // artist id -> albums
+  kept: {},             // 'c.songs' / 'c.albums' / 'c.artists' -> the list as the saved copy holds it (keepList)
   busy: {}
 };
 
@@ -5060,20 +5152,56 @@ function packTile(x) {      // albums and playlists, library or catalog
 }
 function packArtist(x) { return { id: x.id, n: (x.attributes && x.attributes.name) || 'Unknown' }; }
 
-// Every page of a list, 100 at a time. onChunk is called as pages arrive.
+// Every page of a list from Apple's API (100 to a page). Each answer takes a
+// second or so, so once the first page has said how many there are in all
+// (meta.total), the rest are asked for four at a time instead of one after
+// another: a library of 1700 songs comes in about four times sooner. Without
+// a total, page after page. onChunk gets the list so far, always in order.
+var FETCH_LANES = 4;
 function fetchAll(path, params, pack, onChunk) {
-  var out = [];
-  function page(offset) {
+  function ask(offset) {
     var p = { limit: 100, offset: offset }, k;
     for (k in (params || {})) p[k] = params[k];
-    return api(path, p).then(function (d) {
+    return api(path, p);
+  }
+  function serial(out, offset) {
+    return ask(offset).then(function (d) {
       var arr = (d.data || []).map(pack);
       out = out.concat(arr);
       if (onChunk) onChunk(out);
-      return (d.next && arr.length) ? page(offset + arr.length) : out;
+      return (d.next && arr.length) ? serial(out, offset + arr.length) : out;
     });
   }
-  return page(0);
+  return ask(0).then(function (d) {
+    var first = (d.data || []).map(pack), total = +(d.meta && d.meta.total) || 0;
+    if (onChunk) onChunk(first);
+    if (!d.next || !first.length) return first;
+    if (!(total > first.length)) return serial(first, first.length);
+    var offs = [], parts = [], shown = 0, at = 0, more = null, dead = false, o, l;
+    for (o = first.length; o < total; o += 100) offs.push(o);
+    function show() {                        // hand on what has come in, in order
+      var n = shown;
+      while (shown < offs.length && parts[shown]) shown++;
+      if (shown > n && onChunk) onChunk(first.concat.apply(first, parts.slice(0, shown)));
+    }
+    function lane() {                        // once one page fails the others stop
+      if (dead || at >= offs.length) return null;
+      var i = at++;
+      return ask(offs[i]).then(function (d2) {
+        if (dead) return null;
+        parts[i] = (d2.data || []).map(pack);
+        if (i === offs.length - 1 && d2.next && parts[i].length) more = offs[i] + parts[i].length;
+        show();
+        return lane();
+      }, function (e) { dead = true; throw e; });
+    }
+    var lanes = [];
+    for (l = 0; l < Math.min(FETCH_LANES, offs.length); l++) lanes.push(lane());
+    return Promise.all(lanes).then(function () {
+      var out = first.concat.apply(first, parts);
+      return more ? serial(out, more) : out;         // (it grew while being read)
+    });
+  });
 }
 
 // Run a loader once at a time per key.
@@ -5107,16 +5235,36 @@ function loadRecent() {
 function loadAlbums(onChunk) {
   return once('albums', function () {
     return fetchAll('/v1/me/library/albums', {}, packTile, DB.albums ? null : onChunk).then(function (list) {
-      DB.albums = list; store.set('c.albums', list); return list;
+      DB.albums = list; keepList('c.albums', list); return list;
     });
   });
 }
 function loadArtists(onChunk) {
   return once('artists', function () {
     return fetchAll('/v1/me/library/artists', {}, packArtist, DB.artists ? null : onChunk).then(function (list) {
-      DB.artists = list; store.set('c.artists', list); return list;
+      DB.artists = list; keepList('c.artists', list); return list;
     });
   });
+}
+// A big list saved for the next start - unless the saved copy holds the very
+// same already (DB.kept: each list as it was last saved, or read back), field
+// for field: writing a long list out holds the page up for a moment, and
+// most refreshes bring back the same library.
+function keepList(key, list) {
+  if (sameList(list, DB.kept[key])) return;
+  DB.kept[key] = store.set(key, list) ? list : null;
+}
+function sameList(a, b) {
+  var i, k, x, y;
+  if (!a || !b || a.length !== b.length) return false;
+  for (i = 0; i < a.length; i++) {
+    x = a[i]; y = b[i];
+    if (x === y) continue;
+    if (!x || !y) return false;
+    for (k in x) if (x[k] !== y[k]) return false;
+    for (k in y) if (!(k in x)) return false;
+  }
+  return true;
 }
 
 // All songs: the first page tells how many there are, the rest are fetched
@@ -5155,31 +5303,42 @@ function loadSongs(onProgress) {
   }).catch(function () { DB.songsState = 'idle'; if (onProgress) onProgress(); });
 }
 
-// Songs are saved as plain arrays to keep the copy small.
+// Songs are saved as plain arrays to keep the copy small - and, as with
+// keepList, only when they are not the very songs saved already (the fields
+// that are saved, compared one by one).
 function saveSongs() {
-  var rows = [];
-  for (var i = 0; i < DB.songs.length; i++) {
-    var s = DB.songs[i];
+  var rows = [], was = DB.kept['c.songs'], same = !!was && was.length === DB.songs.length, i, s, w;
+  for (i = 0; i < DB.songs.length; i++) {
+    s = DB.songs[i];
     if (!s) return;
+    w = same ? was[i] : null;
+    if (same && !(w && w.id === s.id && w.cid === s.cid && w.n === s.n && w.a === s.a && w.al === s.al &&
+                  w.d === s.d && w.art === s.art && w.tn === s.tn)) same = false;
+  }
+  if (same) return;
+  for (i = 0; i < DB.songs.length; i++) {
+    s = DB.songs[i];
     rows.push([s.id, s.cid, s.n, s.a, s.al, s.d, s.art, s.tn]);
   }
-  if (!store.set('c.songs', rows)) store.del('c.songs');   // too big for local storage: go without
+  if (store.set('c.songs', rows)) DB.kept['c.songs'] = DB.songs;
+  else { DB.kept['c.songs'] = null; store.del('c.songs'); }   // too big for local storage: go without
 }
 function readCache() {
   DB.playlists = store.get('c.playlists', null);
   DB.recent = store.get('c.recent', null);
-  DB.albums = store.get('c.albums', null);
-  DB.artists = store.get('c.artists', null);
+  DB.albums = DB.kept['c.albums'] = store.get('c.albums', null);
+  DB.artists = DB.kept['c.artists'] = store.get('c.artists', null);
   var rows = store.get('c.songs', null);
   if (rows && rows.length) {
     DB.songs = rows.map(function (r) { return { id: r[0], cid: r[1], n: r[2], a: r[3], al: r[4], d: r[5], art: r[6], tn: r[7] }; });
     DB.songsTotal = DB.songs.length;
+    DB.kept['c.songs'] = DB.songs;
   }
 }
 function dropCache() {
   ['c.playlists', 'c.recent', 'c.albums', 'c.artists', 'c.songs'].forEach(store.del);
   DB.playlists = DB.recent = DB.albums = DB.artists = null;
-  DB.songs = []; DB.songsTotal = -1; DB.songsState = 'idle'; DB.tracks = {}; DB.artistAlbums = {};
+  DB.songs = []; DB.songsTotal = -1; DB.songsState = 'idle'; DB.tracks = {}; DB.artistAlbums = {}; DB.kept = {};
 }
 
 function isLibId(kind, id) { return kind === 'playlist' ? /^p\./.test(id) : /^l\./.test(id); }
@@ -5189,13 +5348,35 @@ function tracksPath(kind, id) {
   var lib = isLibId(kind, id), coll = kind === 'playlist' ? 'playlists' : 'albums';
   return (lib ? '/v1/me/library/' : '/v1/catalog/' + sf + '/') + coll + '/' + id + '/tracks';
 }
-function loadTracks(kind, id, onChunk) {
+// The songs of an album or playlist. One load per list at a time; whoever
+// asks while it is under way (a page opened while the pointer's rest on it
+// already started the load: prefetchTracks) gets its pieces as they come.
+// fresh: ask Apple even when there is a copy - which stays in DB.tracks, and
+// in use, until the new one is in.
+var TRK = {};
+function loadTracks(kind, id, onChunk, fresh) {
+  var key = kind + ':' + id, run = TRK[key];
+  if (DB.tracks[key] && !fresh) return Promise.resolve(DB.tracks[key]);
+  if (!run) {
+    run = TRK[key] = { part: null, subs: [] };
+    run.p = fetchAll(tracksPath(kind, id), {}, packSong, function (part) {
+      run.part = part;
+      for (var i = 0; i < run.subs.length; i++) run.subs[i](part);
+    }).then(function (list) { DB.tracks[key] = list; delete TRK[key]; return list; },
+      function (e) { delete TRK[key]; throw e; });
+  }
+  if (onChunk) {
+    run.subs.push(onChunk);
+    if (run.part) onChunk(run.part);
+  }
+  return run.p;
+}
+// The pointer resting on a playlist for a moment: start loading its songs,
+// so that most of the wait is over by the time it is clicked.
+function prefetchTracks(kind, id) {
   var key = kind + ':' + id;
-  if (DB.tracks[key]) return Promise.resolve(DB.tracks[key]);
-  return once('t:' + key, function () {
-    return fetchAll(tracksPath(kind, id), {}, packSong, onChunk)
-      .then(function (list) { DB.tracks[key] = list; return list; });
-  });
+  if (!id || DB.tracks[key] || TRK[key] || !authorized()) return;
+  loadTracks(kind, id).then(null, function () {});
 }
 
 // ============================================================================
@@ -5243,7 +5424,8 @@ VList.prototype.setCount = function (n) {
   this.update(true);
 };
 VList.prototype.update = function (rebind) {
-  var top = this.el.scrollTop, view = this.el.clientHeight || 700;
+  // (the rows start below the list's top padding: the big header's room)
+  var top = Math.max(0, this.el.scrollTop - this.space.offsetTop), view = this.el.clientHeight || 700;
   var first = Math.max(0, Math.floor(top / ROW_H) - 8);
   var last = Math.min(this.count - 1, Math.ceil((top + view) / ROW_H) + 8);
   var k, i, el;
@@ -5267,7 +5449,7 @@ VList.prototype.update = function (rebind) {
   }
 };
 VList.prototype.reveal = function (i) {
-  var top = i * ROW_H, view = this.el.clientHeight || 700;
+  var top = this.space.offsetTop + i * ROW_H, view = this.el.clientHeight || 700;
   if (top < this.el.scrollTop) this.el.scrollTop = top;
   else if (top + ROW_H > this.el.scrollTop + view) this.el.scrollTop = top + ROW_H - view;
 };
@@ -5289,6 +5471,7 @@ var B = {
   shuffle: null,
   secs: {},       // search results: section name -> {items, play}
   tiles: null,    // items behind the tiles on screen
+  grid: null,     // ...and the element holding those tiles
   searchTimer: 0
 };
 
@@ -5321,7 +5504,7 @@ function goBack() {
 function clearBody(kind) {
   closeMenu();
   if (B.vlist) { B.vlist.destroy(); B.vlist = null; }
-  B.items = null; B.play = null; B.shuffle = null; B.sel = -1; B.secs = {}; B.tiles = null;
+  B.items = null; B.play = null; B.shuffle = null; B.sel = -1; B.secs = {}; B.tiles = null; B.grid = null;
   ui.browser.setAttribute('data-kind', kind);
   ui.bBody.className = 'mpb-body';
   ui.bBody.replaceChildren();
@@ -5345,35 +5528,47 @@ function setHead(o) {
   ui.bMeta.textContent = o.meta || '';
   if (url) { ui.bArt.setAttribute('src', url); ui.bArt.hidden = false; }
   else { ui.bArt.hidden = true; ui.bArt.removeAttribute('src'); }
-  if (hero) {
-    ui.browser.setAttribute('data-hero', '1');
-    ui.bHead.style.setProperty('--mpb-glow', 'url("' + url.replace(/["\\\s]/g, '') + '")');
-  } else {
-    ui.browser.removeAttribute('data-hero');
-    ui.browser.removeAttribute('data-fold');
-    ui.bHead.style.removeProperty('--mpb-glow');
-  }
+  B.heroWant = hero;
+  if (hero) ui.bHead.style.setProperty('--mpb-glow', 'url("' + url.replace(/["\\\s]/g, '') + '")');
+  else ui.bHead.style.removeProperty('--mpb-glow');
+  syncHero();
   ui.bPlay.disabled = ui.bShuffle.disabled = !o.canPlay;
   ui.bActions.style.display = o.hideActions ? 'none' : '';
   syncAddKey();
 }
 function setMeta(text) { ui.bMeta.textContent = text; }
 
-// The big header folds to the small bar once the list is scrolled down a
-// little, and opens again at the top. It folds only if the list still scrolls
-// afterwards (the bar is about 125px shorter), so a short list can't flick
-// between the two.
+// The big header, where there is room for it with a few songs under it; a
+// short display (a small window) keeps the small bar.
+var HERO_MIN_H = 380;
+function syncHero() {
+  var b = ui.browser, on = !!B.heroWant && b.clientHeight >= HERO_MIN_H;
+  if (on === (b.getAttribute('data-hero') === '1')) return;
+  if (on) b.setAttribute('data-hero', '1');
+  else { b.removeAttribute('data-hero'); b.removeAttribute('data-fold'); }
+  heroDist.v = null;
+}
+
+// The big header folds in step with the scroll (player.css, "the fold");
+// once it has folded all the way, the name keeps to one line (data-fold).
 function heroFold() {
-  var b = ui.browser, body = ui.bBody;
-  if (!b || !body) return;
-  var fold = b.getAttribute('data-fold') === '1', want = fold;
-  if (b.getAttribute('data-hero') !== '1') want = false;
-  else if (!fold && body.scrollTop > 40 && body.scrollHeight - body.clientHeight > 240) want = true;
-  else if (fold && body.scrollTop < 8) want = false;
-  if (want === fold) return;
+  var b = ui.browser;
+  if (!b) return;
+  var want = b.getAttribute('data-hero') === '1' && ui.bBody.scrollTop >= heroDist() - 1;
+  if (want === (b.getAttribute('data-fold') === '1')) return;
   if (want) b.setAttribute('data-fold', '1'); else b.removeAttribute('data-fold');
-  // the list is now taller or shorter: let it fill the rows it shows
-  requestAnimationFrame(function () { if (B.vlist) B.vlist.update(false); });
+}
+// how far the list scrolls while the header folds: the list's top padding
+// (asked again after setHead or a change of size)
+function heroDist() {
+  if (heroDist.v == null) heroDist.v = parseFloat(getComputedStyle(ui.bBody).paddingTop) || 0;
+  return heroDist.v;
+}
+// wheel turns over the header scroll the list (and so fold the header)
+function heroWheel(e) {
+  if (ui.browser.getAttribute('data-hero') !== '1' || e.ctrlKey || !e.deltaY) return;
+  ui.bBody.scrollTop += e.deltaY * (e.deltaMode === 1 ? ROW_H : e.deltaMode === 2 ? ui.bBody.clientHeight : 1);
+  e.preventDefault();
 }
 
 function showMsg(big, small, key) {
@@ -5493,9 +5688,32 @@ function makeTile(t, i, sec) {
 function showTiles(items) {
   clearBody('tiles');
   B.tiles = items;
-  var grid = h('div', { class: 'mpg' });
+  var grid = B.grid = h('div', { class: 'mpg' });
   for (var i = 0; i < items.length; i++) grid.appendChild(makeTile(items[i], i));
   ui.bBody.appendChild(grid);
+}
+// The tiles on screen brought up to date with a fresh copy of their list.
+// Only what differs is made again: the same list changes nothing, pages of
+// it still coming in are added at the end, and a list that did change keeps
+// its tiles up to the first difference - and stays where it was scrolled to
+// (not back at the top, a few seconds after the page was opened).
+function updateTiles(items) {
+  var was = B.tiles, grid = B.grid, n = 0, cut, top = 0, frag, i;
+  if (!was || !grid) { showTiles(items); return; }
+  while (n < was.length && n < items.length && sameTile(was[n], items[n])) n++;
+  B.tiles = items;
+  if (n === was.length && n === items.length) return;
+  cut = n < was.length;
+  if (cut) top = ui.bBody.scrollTop;
+  while (grid.children.length > n) grid.lastChild.remove();
+  frag = document.createDocumentFragment();
+  for (i = n; i < items.length; i++) frag.appendChild(makeTile(items[i], i));
+  grid.appendChild(frag);
+  if (cut) ui.bBody.scrollTop = top;
+}
+// (what a tile shows: the same in both, it need not be made again)
+function sameTile(a, b) {
+  return a === b || (!!a && !!b && a.id === b.id && a.kind === b.kind && a.n === b.n && a.a === b.a && a.art === b.art);
 }
 function openTile(t) {
   if (!t) return;
@@ -6068,9 +6286,9 @@ function viewRecent(tok) {
   setHead({ title: 'Recently Added', jp: '最近追加', meta: DB.recent ? DB.recent.length + ' items' : 'loading...', hideActions: true });
   if (DB.recent) showTiles(DB.recent); else showMsg('LOADING', '読込中');
   loadRecent().then(function (list) {
-    if (tok !== B.token) return;
+    if (tok !== B.token) return;             // (gone to another page meanwhile)
     setMeta(list.length + ' items');
-    showTiles(list);
+    updateTiles(list);
   }).catch(function (e) { if (tok === B.token && !DB.recent) showMsg('COULD NOT LOAD', errText(e)); });
 }
 
@@ -6092,10 +6310,13 @@ function viewSongs(tok) {
 }
 
 function viewAlbums(tok) {
+  var first = true;
   function draw(list, done) {
-    if (tok !== B.token) return;
+    if (tok !== B.token) return;             // (gone to another page meanwhile)
     setHead({ title: 'Albums', jp: 'アルバム', meta: list.length + ' albums' + (done ? '' : '  (loading)'), hideActions: true });
-    showTiles(list);
+    // the page starts at the top; what comes after (more pages, the fresh
+    // copy) only brings those tiles up to date
+    if (first) { first = false; showTiles(list); } else updateTiles(list);
   }
   if (DB.albums) draw(DB.albums, true); else { setHead({ title: 'Albums', jp: 'アルバム', meta: 'loading...', hideActions: true }); showMsg('LOADING', '読込中'); }
   loadAlbums(function (part) { draw(part, false); })
@@ -6172,12 +6393,13 @@ function viewCollection(v, tok) {
     draw(have, true);
     // the copy is from earlier this session: the playlist may have changed
     // since (here, or on another device). Ask again and redraw if it did.
+    // The copy stays meanwhile, so the page opened again before the answer
+    // is in shows it too (not LOADING).
     if (!fromApple) {
-      delete DB.tracks[v.kind + ':' + v.id];
-      loadTracks(v.kind, v.id).then(function (list) {
+      loadTracks(v.kind, v.id, null, true).then(function (list) {
         var same = list.length === have.length && list.every(function (s, k) { return s && have[k] && s.id === have[k].id; });
         if (!same && tok === B.token) draw(list, true);
-      }, function () { if (!DB.tracks[v.kind + ':' + v.id]) DB.tracks[v.kind + ':' + v.id] = have; });
+      }, function () {});
     }
     return;
   }
@@ -7317,7 +7539,7 @@ function floatMove(win) {
 // player is now.
 function floatFresh() {
   FLOAT.gen++;
-  viz.raf = VZ.raf = LY.raf = 0;
+  viz.raf = VZ.raf = LY.raf = COVER.raf = 0;          // (a frame asked of the old page never comes)
   viz.last = VZ.last = 0;
   if (ui.viz && ui.viz.parentNode) {
     var c = h('canvas', { class: 'mpc-viz', 'aria-hidden': 'true' });
@@ -7329,6 +7551,7 @@ function floatFresh() {
   closeMenu();
   setTimeout(function () {
     kickViz(); vzKick(); lyKick();
+    if (COVER.to && !COVER.raf) COVER.raf = nextFrame(coverStep);   // a colour glide carries on
     markCurrent(true);
     if (deckShown()) setMarquee(S.marquee, true);
   }, 60);
@@ -7740,6 +7963,12 @@ function buildApp() {
   ui.nav.addEventListener('click', onNavClick);
   // dragging playlists into the order the listener wants
   ui.navPls.addEventListener('pointerdown', onPlDown);
+  ui.navPls.addEventListener('pointerover', function (e) {
+    var b = e.target.closest && e.target.closest('[data-go^="playlist:"]');
+    clearTimeout(prefetchTracks.t);
+    if (b) prefetchTracks.t = setTimeout(function () { prefetchTracks('playlist', b.getAttribute('data-go').slice(9)); }, 120);
+  });
+  ui.navPls.addEventListener('pointerleave', function () { clearTimeout(prefetchTracks.t); });
   ui.navPls.addEventListener('pointermove', onPlMove);
   ui.navPls.addEventListener('pointerup', onPlUp);
   ui.navPls.addEventListener('pointercancel', onPlUp);
@@ -7766,7 +7995,7 @@ function buildApp() {
     h('div', { class: 'mpb-titles' }, ui.bKind, h('div', { class: 'mpb-title' }, ui.bTitle, ui.bTitleJp), ui.bMeta),
     ui.bActions);
   head.addEventListener('click', onActClick);
-  var cols = h('div', { class: 'mpb-cols' },
+  var cols = ui.bCols = h('div', { class: 'mpb-cols' },
     h('span', { class: 'n', text: '#' }), h('span', { class: 't', text: 'TITLE' }), h('span', { class: 'a', text: 'ARTIST' }),
     h('span', { class: 'al', text: 'ALBUM' }), h('span', { class: 'd', text: 'TIME' }));
   ui.bBody = h('div', { class: 'mpb-body', tabindex: '-1' });
@@ -7775,6 +8004,19 @@ function buildApp() {
   ui.bBody.addEventListener('contextmenu', onBodyMenu);
   ui.bBody.addEventListener('scroll', closeMenu, { passive: true });
   ui.bBody.addEventListener('scroll', heroFold, { passive: true });
+  head.addEventListener('wheel', heroWheel, { passive: false });
+  cols.addEventListener('wheel', heroWheel, { passive: false });
+  // the keys' width (the folded name stops short of them) and the fold's
+  // length (heroDist) follow the window's and the panels' sizes
+  if (window.ResizeObserver) {
+    var ro = new ResizeObserver(function () {
+      heroDist.v = null;
+      if (ui.browser) syncHero();
+      ui.bHead.style.setProperty('--mpb-aw', ui.bActions.offsetWidth + 'px');
+    });
+    ro.observe(ui.bActions);
+    ro.observe(ui.bBody);
+  }
   ui.toastText = h('span');
   ui.toast = h('div', { class: 'mpb-toast', role: 'status', 'data-show': '0' }, ui.toastText);
   ui.browser = h('section', { class: 'mpa-browser only-full', 'data-kind': 'msg', 'aria-label': 'Browser' },
