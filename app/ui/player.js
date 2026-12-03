@@ -36,6 +36,13 @@ window.__mpLoaded = true;
 // lit             : lamps, lit buttons, slider fill
 // lcdBg / lcdFg   : display background and ink
 var THEMES = [
+  // the cyberpunk themes (CP_THEMES): the terminal's own (see "The terminal"): aqua phosphor
+  // and a hot pink lamp on blue-black / a hi-fi's fluorescent display: aqua with amber /
+  // signal yellow and cyan on black / magenta and cyan neon on an indigo night
+  { id: 'terminal',  name: 'Terminal',  jp: '端末',       shellA: '#121822', shellB: '#06080d', shellText: '#9fb2c6', lit: '#ff2a6d', lcdBg: '#02060a', lcdFg: '#36f1e0' },
+  { id: 'vfd',       name: 'VFD',       jp: '蛍光管',     shellA: '#1b2023', shellB: '#0b0e10', shellText: '#a9bcb8', lit: '#ffb547', lcdBg: '#030807', lcdFg: '#43ffd2' },
+  { id: 'hazard',    name: 'Hazard',    jp: '警告',       shellA: '#161616', shellB: '#070707', shellText: '#d8d3b0', lit: '#f3e600', lcdBg: '#07090a', lcdFg: '#2ee6f0' },
+  { id: 'noir',      name: 'Neon Noir', jp: 'ノワール',   shellA: '#1a1240', shellB: '#0a0720', shellText: '#c8bff2', lit: '#ff3fd8', lcdBg: '#070519', lcdFg: '#6af0ff' },
   { id: 'midnight',  name: 'Midnight',  jp: '真夜中',     shellA: '#263145', shellB: '#141a27', shellText: '#cfdaec', lit: '#5aa9ff', lcdBg: '#050a12', lcdFg: '#7cc4ff' },
   { id: 'classic',   name: 'Classic',   jp: 'クラシック', shellA: '#4b5066', shellB: '#2a2d3d', shellText: '#dde1ee', lit: '#f5b301', lcdBg: '#020403', lcdFg: '#27e06f' },
   { id: 'graphite',  name: 'Graphite',  jp: '黒鉛',       shellA: '#3c3c40', shellB: '#222224', shellText: '#dcdcde', lit: '#ededf0', lcdBg: '#0a0a0a', lcdFg: '#e9e9ea' },
@@ -56,6 +63,10 @@ var THEMES = [
   { id: 'fuji',      name: 'Wisteria',  jp: '藤',         shellA: '#7a6aae', shellB: '#4f4282', shellText: '#f7f3ff', lit: '#fff0a8', lcdBg: '#120c24', lcdFg: '#cdb8ff' },
   { id: 'kin',       name: 'Gold',      jp: '金',         shellA: '#5d4c22', shellB: '#2e2410', shellText: '#f6e8c3', lit: '#ffcf4a', lcdBg: '#0d0a03', lcdFg: '#ffd772' }
 ];
+// The cyberpunk themes. In the terminal (V2) each one adds details of its own to
+// it; with V1 on (the classic layout), they dress the classic player as a
+// cyberdeck: html[data-cp] (applyTheme), styled in player.css "V1".
+var CP_THEMES = { terminal: 1, vfd: 1, hazard: 1, noir: 1 };
 
 // Japanese readings shown beside Apple's sidebar entries (matched by label).
 var JP_NAV = {
@@ -193,8 +204,10 @@ var I = {
 
 // ----------------------------------------------------------------- state ----
 var S = {
-  theme: store.get('theme', 'midnight'),
+  theme: store.get('theme', 'terminal'),
   autoCompact: store.get('autoCompact', false),  // go compact when music starts
+  cx: store.get('cxUi', true),                   // the full player as a terminal (see "The terminal")
+  cxBoot: store.get('cxBoot', true),             // ... with its start-up sequence
   // compact player stays above every other window (on unless switched off;
   // a new name for the setting, so it starts on also where the old one was off)
   onTop: store.get('compactOnTop', true),
@@ -303,6 +316,11 @@ function ownVars(t) {
 function applyTheme() {
   var t = themeNow(), pin = floatOk() ? '1' : '0', own = (t.user || t.live) ? ownVars(t) : null, sig = own ? own.join('|') : '';
   var font = own ? own[8] + '|' + own[9] : '';           // (the lettering alone: see fitClock below)
+  // which lettering the theme picks for itself (l: displays, u: labels): the
+  // terminal sets its own fonts aside for it
+  var ownFont = (own && own[8] ? 'l' : '') + (own && own[9] ? 'u' : '');
+  // V1 (the classic layout) with a cyberpunk theme: the classic player dressed as a cyberdeck
+  var cp = !S.cx && CP_THEMES[t.id] === 1 ? '1' : '';
   // the page's <html>, and the floating compact player's (Mac) when it is open
   [document.documentElement, FLOAT.win && FLOAT.win.document.documentElement].forEach(function (root) {
     if (!root) return;
@@ -310,6 +328,15 @@ function applyTheme() {
     if (root.getAttribute('data-mp-mode') !== S.mode) root.setAttribute('data-mp-mode', S.mode);
     if (root.getAttribute('data-mp-host') !== HOST_KIND) root.setAttribute('data-mp-host', HOST_KIND);
     if (root.getAttribute('data-mp-pin') !== pin) root.setAttribute('data-mp-pin', pin);
+    if (root.getAttribute('data-cx') !== (S.cx ? '1' : '0')) root.setAttribute('data-cx', S.cx ? '1' : '0');
+    if ((root.getAttribute('data-mp-ownfont') || '') !== ownFont) {
+      if (ownFont) root.setAttribute('data-mp-ownfont', ownFont); else root.removeAttribute('data-mp-ownfont');
+    }
+    if ((root.getAttribute('data-cp') || '') !== cp) {
+      if (cp) root.setAttribute('data-cp', cp); else root.removeAttribute('data-cp');
+      // (its lettering is narrower or wider: the clock is fitted again)
+      if (root === document.documentElement) setTimeout(fitClock, 0);
+    }
     if (root.__mpOwn !== sig || (sig && !root.style.getPropertyValue('--mp-shell-a'))) {
       OWN_VARS.forEach(function (name, i) { if (own && own[i]) root.style.setProperty(name, own[i]); else root.style.removeProperty(name); });
       root.__mpOwn = sig;
@@ -1541,6 +1568,7 @@ function editCancel() {
 // the player changed size without the window doing so (the editor came or went)
 function relayout() {
   placeControls();
+  if (CX.on && deckShown()) fitClock();
   if (deckShown()) { setMarquee(S.marquee, true); kickViz(); vzKick(); }
   if (S.mode === 'full' && B.vlist) B.vlist.update(false);
   if (USER.draft) editFrame();                            // (what shows of a picture depends on its part's size)
@@ -2588,6 +2616,7 @@ function refreshState() {
     vzKick();
     lyKick();
   }
+  cxState();
   npSync();
 }
 
@@ -2604,6 +2633,7 @@ function refreshTime() {
   // (this runs several times a second: only what changed is written)
   setAttr(ui.seek, 'data-disabled', idle || !d ? '1' : '0');
   setAttr(ui.seek, 'aria-valuetext', fmt(t) + ' of ' + fmt(d));
+  cxTime(t, d, idle);
   if (S.dragSeek === null) npSync();
 }
 
@@ -2641,6 +2671,7 @@ function refreshItem() {
   S.itemKey = key;
   refreshTime();
   markBrowserCurrent();
+  cxItem(it, info);
 }
 
 function refreshChips() {
@@ -2651,6 +2682,7 @@ function refreshChips() {
   tempoChip(nowItem());
   ui.chipPos.textContent = pos;
   if (SG.open) sgSyncKeys();
+  cxTrk();
 }
 
 // The song's tempo, where Winamp showed the bitrate (see "Tempo"): "128 BPM",
@@ -7824,6 +7856,11 @@ var ACT = {
     openSongMenu(songFromItem(it), box.left, box.bottom + 6, {});
   },
   closepanel: function () { closePanel(); },
+  // the terminal's channels
+  cxlib: function () { cxLib(); },                      // (the terminal's F1: the library column)
+  cxeq: function () { cxEqToggle(); },                   // (the terminal's equalizer)
+  cxeqprev: function () { cxEqStep(-1); },
+  cxeqnext: function () { cxEqStep(1); },
   // recommendations (see "Recommendations")
   suggest: function () { if (SG.open) sgClose(); else sgOpen(); },
   sgclose: function () { sgClose(); },
@@ -7928,6 +7965,7 @@ function setMode(mode) {
   if (mode === 'apple') sgClose();
   S.mode = mode;
   applyTheme();
+  cxSync();                            // (before the compact size is measured: the deck is back)
   notifyHost();
   closePanel();
   if (mode === 'compact') {
@@ -8010,6 +8048,7 @@ function syncPanels() {
     x[0].setAttribute('aria-pressed', x[1] ? 'true' : 'false');
   });
   bgvSync();                           // (a video in a panel that was switched off stops)
+  cxPanels();
 }
 
 function setOnTop(on) {
@@ -8026,6 +8065,511 @@ function setOnTop(on) {
     if (S.onTop && !FLOAT.win) { if (floatOpen()) send('compact|0'); }
     else if (!S.onTop && floatClose(true)) requestCompactSize();
   }
+}
+
+// ============================================================================
+// The terminal (音響端末)
+// A second face for the full player, laid out like the screen of a cyberdeck:
+//   - the top strip becomes a system bar: the song line runs along it as a
+//     ticker, beside live readouts (state, signal, tempo, the time of day)
+//   - a rail of function keys down the left: the library column, the
+//     lyrics, the visualizer, the queue, themes, Apple Music, compact
+//   - the library's directory, then the library itself, in the middle
+//   - the "now playing" column on the right: the cover on a spinning data
+//     disc ringed by the song's progress, the names (decoded when the song
+//     changes), the clock and the keys; under them the panels that are on
+//     (visualizer, lyrics, queue), as in the classic layout - the deck
+//     folds up to make room for them
+//   - the song's timeline along the bottom
+//   - at the right end of the top bar, the equalizer (Mac)
+// Nothing is built twice: the classic deck's parts are moved into these
+// places while the terminal is on (cxMount) and put back after (cxUnmount),
+// so every key and display keeps working the way it always has. The compact
+// player keeps its own layout, in the terminal's look (player.css).
+// Settings: "Terminal interface" (S.cx) and its start-up sequence (S.cxBoot).
+// ============================================================================
+var CX = {
+  on: false,              // laid out as the terminal now
+  built: false,
+  home: [],               // [part, its parent, what came after it]: where the moved parts go back to
+  nav: store.get('cxNav', true),  // the library column is out (wide windows)
+  mq: null,               // narrow windows (the library column is a drawer there)
+  key: null,              // the song the disc and the names show
+  p: -1,                  // the progress the ring shows (0..1)
+  txt: {},                // what each readout shows (written only when it changes)
+  booted: false,          // the start-up sequence ran (or was skipped) for this page
+  bootAsk: false,         // the terminal was just switched on: show the sequence again
+  bootTimer: 0,
+  glitchTimer: 0,
+  gl: 0,
+  dir: false,             // the directory slid out over the middle (narrow windows)
+  tick: 0
+};
+var CX_STATE = { play: 'PLAYING', pause: 'PAUSED', stop: 'STANDBY', load: 'LOADING' };
+// what the names run through while they are decoded
+var CX_GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝABCDEFGHJKLMNPRSTVXYZ0123456789#$%&*+=<>/';
+
+function cxWanted() { return !!(S.cx && S.mode !== 'compact' && ui.app); }
+function cxCalm() {                     // the system asks for less motion
+  try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+}
+function cxSet(el, k, text) {           // a readout: written only when it changes
+  if (CX.txt[k] === text) return;
+  CX.txt[k] = text;
+  el.textContent = text;
+}
+// width in half-width letters (Japanese and other wide letters take two)
+function cxWide(s) {
+  var n = 0, i, c;
+  for (i = 0; i < s.length; i++) { c = s.charCodeAt(i); n += c >= 0x2e80 && c < 0xff61 ? 2 : 1; }
+  return n;
+}
+
+// A function key on the rail: its number, a lamp, its name, its Japanese name.
+function cxKey(act, fk, en, ja, title) {
+  return h('button', { class: 'cx-fk', 'data-act': act, type: 'button', title: title, 'aria-label': title, 'aria-pressed': 'false', 'data-on': '0' },
+    h('span', { class: 'cx-fk-n', text: fk }), h('i', { class: 'mp-led' }),
+    h('span', { class: 'cx-fk-en', text: en }), jp(ja, 'cx-fk-jp'));
+}
+
+// The words that run around the disc: SVG text on a circle.
+function cxRingSvg() {
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs) {
+    var e = document.createElementNS(NS, tag), k;
+    for (k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  var s = el('svg', { class: 'cx-disc-words', viewBox: '0 0 100 100', 'aria-hidden': 'true' }), t = el('text', {});
+  s.appendChild(el('path', { id: 'cx-ring-path', d: 'M50,50 m-46.5,0 a46.5,46.5 0 1,1 93,0 a46.5,46.5 0 1,1 -93,0', fill: 'none' }));
+  ui.cxWords = el('textPath', { href: '#cx-ring-path', textLength: '289', lengthAdjust: 'spacing' });
+  t.appendChild(ui.cxWords);
+  s.appendChild(t);
+  return s;
+}
+
+function cxBuild() {
+  if (CX.built) return;
+  CX.built = true;
+
+  // ---- the system bar: new parts in the top strip ----
+  var strip = ui.strip, search = ui.search.parentNode;
+  ui.cxId = h('div', { class: 'cx-id cx-only', 'aria-hidden': 'true' },
+    h('b', { class: 'cx-id-jp', lang: 'ja', text: '音響端末' }),
+    h('span', { class: 'cx-id-en' }, h('span', { text: 'MUSIC//PLAYER' }), h('small', { text: 'TERMINAL MP-77' })));
+  ui.cxTick = h('div', { class: 'cx-tick cx-only' }, h('span', { class: 'cx-tick-tag', 'aria-hidden': 'true', text: 'NOW' }));
+  ui.cxStTx = h('span', { class: 'cx-st-tx', text: CX_STATE.stop });
+  ui.cxBpm = h('b', { text: '---' });
+  ui.cxTod = h('b', { class: 'cx-tod', text: '--:--:--' });
+  ui.cxSys = h('div', { class: 'cx-sys cx-only', 'aria-hidden': 'true' },
+    h('span', { class: 'cx-rd cx-st' }, h('i', { class: 'cx-st-lamp' }), ui.cxStTx),
+    h('span', { class: 'cx-rd cx-sig' }, h('span', { text: 'SIG' }), h('span', { class: 'cx-bars' }, h('i'), h('i'), h('i'), h('i'), h('i'))),
+    h('span', { class: 'cx-rd' }, h('span', { text: 'BPM' }), ui.cxBpm),
+    h('span', { class: 'cx-rd' }, h('span', { text: 'LOC' }), ui.cxTod));
+  strip.insertBefore(ui.cxId, strip.querySelector('.mp-grip'));
+  strip.insertBefore(ui.cxTick, search);
+  strip.insertBefore(ui.cxSys, search.nextSibling);
+
+  // ---- the rail of function keys ----
+  ui.cxFk = {
+    lib: cxKey('cxlib', 'F1', 'LIB', 'ライブラリ', 'The library and playlists, down the left'),
+    lyr: cxKey('lyr', 'F2', 'LYR', '歌詞', 'Lyrics, beside the library (L)'),
+    vis: cxKey('viz', 'F3', 'VIS', '映像', 'The visualizer, beside the library (G)'),
+    que: cxKey('pl', 'F4', 'QUE', '再生リスト', 'The queue (Q)'),
+    big: cxKey('vizbig', 'F5', 'FUL', '全画面', 'The visualizer, filling the window (F)')
+  };
+  ui.cxRail = h('nav', { class: 'cx-rail cx-only', 'aria-label': 'Function keys' },
+    ui.cxFk.lib, ui.cxFk.lyr, ui.cxFk.vis,
+    h('i', { class: 'cx-rail-sep' }),
+    ui.cxFk.que, ui.cxFk.big,
+    h('span', { class: 'cx-rail-gap' }),
+    cxKey('theme', 'F6', 'THM', 'テーマ', 'Themes and settings'),
+    cxKey('apple', 'F7', 'APL', 'ブラウズ', 'Apple Music pages: browse, radio, account'),
+    cxKey('compact', 'F8', 'MIN', '小型', 'The small player (Ctrl+M)'));
+  ui.cxRail.addEventListener('click', onActClick);
+  // (narrow windows: the library column becomes a drawer; the lamp follows)
+  CX.mq = window.matchMedia ? window.matchMedia('(max-width: 1059px)') : null;
+  if (CX.mq && CX.mq.addEventListener) CX.mq.addEventListener('change', function () { if (!cxNarrow()) cxDir(false); cxPanels(); });
+
+  // ---- the equalizer, at the right end of the bar (Mac: the app shapes the sound) ----
+  ui.cxEqBars = [];
+  var eqBars = h('span', { class: 'cx-eq-bars', 'aria-hidden': 'true' }), b;
+  for (b = 0; b < 10; b++) { ui.cxEqBars.push(h('i')); eqBars.appendChild(ui.cxEqBars[b]); }
+  ui.cxEqName = h('b', { class: 'cx-eq-name', text: 'FLAT' });
+  ui.cxEqKey = h('button', { class: 'cx-eq-on', type: 'button', 'data-act': 'cxeq', 'aria-pressed': 'false', title: 'Equalizer on or off (the bands: Settings, F6)' },
+    h('i', { class: 'mp-led' }), h('span', { text: 'EQ' }));
+  ui.cxEq = h('div', { class: 'cx-eq cx-only', hidden: true, 'data-on': '0' },
+    ui.cxEqKey, eqBars,
+    h('button', { class: 'cx-eq-step', type: 'button', 'data-act': 'cxeqprev', title: 'Previous preset', 'aria-label': 'Previous preset', text: '‹' }),
+    ui.cxEqName,
+    h('button', { class: 'cx-eq-step', type: 'button', 'data-act': 'cxeqnext', title: 'Next preset', 'aria-label': 'Next preset', text: '›' }));
+  strip.appendChild(ui.cxEq);
+
+  // ---- the directory: a readout of what the library holds, under the playlists ----
+  ui.cxStats = {};
+  var stats = h('div', { class: 'cx-stats cx-only', 'aria-hidden': 'true' });
+  [['songs', 'SONGS'], ['albums', 'ALBUMS'], ['artists', 'ARTISTS'], ['pls', 'PLAYLISTS']].forEach(function (x) {
+    var bar = h('i'), num = h('b', { text: '--' });
+    ui.cxStats[x[0]] = [bar, num];
+    stats.appendChild(h('div', { class: 'cx-stat' }, h('span', { text: x[1] }), bar, num));
+  });
+  ui.nav.appendChild(stats);
+  // (narrow windows: the directory slides out over the channel; picking something closes it)
+  ui.nav.addEventListener('click', function (e) { if (CX.dir && e.target.closest && e.target.closest('[data-go]')) cxDir(false); });
+
+  // ---- the channel in the middle ----
+  ui.cxWsBody = h('div', { class: 'cx-ws-body' });
+  ui.cxWs = h('section', { class: 'cx-ws cx-only' },
+    h('div', { class: 'cx-ws-head', 'aria-hidden': 'true' },
+      h('span', { class: 'cx-ws-ch' }, h('span', { text: 'CH' }), h('b', { class: 'cx-ws-n', text: '01' })),
+      h('span', { class: 'cx-ws-en', text: 'LIBRARY' }), jp('ライブラリ', 'cx-ws-jp'),
+      h('span', { class: 'cx-rule' }), h('span', { class: 'cx-ws-mem', text: 'MEM 0x01F0' }), h('span', { class: 'cx-ws-hz' })),
+    ui.cxWsBody);
+
+  // ---- now playing ----
+  ui.cxArt = h('img', { class: 'cx-disc-art', alt: '', decoding: 'async' });
+  ui.cxPct = h('span', { class: 'cx-disc-l cx-l-tr', text: '---%' });
+  ui.cxDiscBpm = h('span', { class: 'cx-disc-l cx-l-bl' });
+  ui.cxRem = h('span', { class: 'cx-disc-l cx-l-br' });
+  ui.cxDisc = h('div', { class: 'cx-disc', 'data-empty': '1', 'aria-hidden': 'true' },
+    h('i', { class: 'cx-disc-ticks' }),
+    h('i', { class: 'cx-disc-prog' }),
+    cxRingSvg(),
+    h('div', { class: 'cx-disc-plat' }, ui.cxArt, h('i', { class: 'cx-disc-grooves' })),
+    h('i', { class: 'cx-disc-sheen' }),
+    h('i', { class: 'cx-disc-hub' }),
+    h('span', { class: 'cx-disc-l cx-l-tl', text: 'DISC-A' }),
+    ui.cxPct, ui.cxDiscBpm, ui.cxRem);
+  ui.cxTitle = h('div', { class: 'cx-np-title' });
+  ui.cxArtist = h('div', { class: 'cx-np-artist' });
+  ui.cxMeta = h('div', { class: 'cx-np-meta' });       // the album and the chips (moved in)
+  ui.cxClock = h('div', { class: 'cx-np-clock' });     // the clock display (moved in)
+  ui.cxCtl = h('div', { class: 'cx-np-ctl' });         // the keys, the switches, the volume (moved in)
+  ui.cxTrk = h('span', { class: 'cx-np-trk' });
+  ui.cxBay = h('div', { class: 'cx-np-bay' });         // the visualizer, the lyrics, the queue (moved in)
+  ui.cxNpTop = h('div', { class: 'cx-np-top' },
+    h('div', { class: 'cx-np-head' }, h('span', { class: 'cx-lbl', text: 'NOW PLAYING' }), jp('再生中'), h('span', { class: 'cx-rule' }), ui.cxTrk),
+    ui.cxDisc,
+    h('div', { class: 'cx-np-names' }, ui.cxTitle, ui.cxArtist),
+    ui.cxMeta, ui.cxClock, ui.cxCtl);
+  ui.cxNpTop.addEventListener('click', onActClick);
+  ui.cxWs.addEventListener('pointerdown', function () { if (CX.dir) cxDir(false); });
+  ui.cxNp = h('aside', { class: 'cx-np cx-only', 'aria-label': 'Now playing' }, ui.cxNpTop, ui.cxBay);
+
+  // ---- the timeline ----
+  ui.cxT0 = h('span', { class: 'cx-tl-t', text: '--:--' });
+  ui.cxT1 = h('span', { class: 'cx-tl-t', text: '--:--' });
+  ui.cxLen = h('span', { class: 'cx-tl-len', text: '--:--' });
+  ui.cxTlTrack = h('div', { class: 'cx-tl-track' });
+  ui.cxTl = h('div', { class: 'cx-tl cx-only' },
+    h('span', { class: 'cx-tl-k', text: 'T+' }), ui.cxT0, ui.cxTlTrack, ui.cxT1,
+    h('span', { class: 'cx-tl-k' }, h('span', { text: 'LEN' }), ui.cxLen));
+  ui.cxThumb = ui.seek.querySelector('.mp-slider-thumb');
+
+  ui.app.appendChild(ui.cxRail);
+  ui.app.appendChild(ui.cxWs);
+  ui.app.appendChild(ui.cxNp);
+  ui.app.appendChild(ui.cxTl);
+}
+
+// On or off, as the setting and the face ask (the compact player keeps its own layout).
+function cxSync() {
+  var want = cxWanted();
+  if (want && !CX.on) cxMount();
+  else if (!want && CX.on) cxUnmount();
+}
+
+function cxMove(part, into) {
+  if (!part || !into || part.parentNode === into) return;
+  CX.home.push([part, part.parentNode, part.nextSibling]);
+  into.appendChild(part);
+}
+
+function cxMount() {
+  cxBuild();
+  CX.home = [];
+  cxMove(ui.marquee, ui.cxTick);
+  cxMove(ui.time.parentNode, ui.cxClock);        // the clock display: state, time, level bars
+  cxMove(ui.album.parentNode, ui.cxMeta);        // the album and the chips
+  cxMove(ui.volBox.parentNode, ui.cxCtl);        // the keys, the switches, the volume
+  cxMove(ui.seek, ui.cxTlTrack);
+  cxMove(ui.browser, ui.cxWsBody);
+  cxMove(ui.panels, ui.cxBay);                   // the visualizer, the lyrics and the queue, under the deck
+  // a theme's pictures for the top and for the library go with those parts:
+  // the deck is the top of the now-playing column now, and the library can
+  // fold away or slide out
+  if (ui.ar) { cxMove(ui.ar.top, ui.cxNpTop); cxMove(ui.ar.nav, ui.nav); }
+  CX.on = true;
+  CX.key = null;
+  CX.p = -1;
+  CX.txt = {};
+  ui.app.setAttribute('data-cx', '1');
+  ui.app.setAttribute('data-cxnav', CX.nav ? '1' : '0');
+  syncPanels();
+  cxEq();
+  refreshItem();
+  refreshState();
+  cxSecond();
+  setTimeout(cxBoot, 0);                         // (once the playlists are in: it counts them)
+  setTimeout(cxSettle, 60);
+}
+
+function cxUnmount() {
+  var i, x;
+  cxDir(false);
+  CX.on = false;
+  cxStopDecode(ui.cxTitle);
+  cxStopDecode(ui.cxArtist);
+  clearTimeout(CX.glitchTimer);
+  cxBootEnd(true);
+  for (i = CX.home.length - 1; i >= 0; i--) {
+    x = CX.home[i];
+    x[1].insertBefore(x[0], x[2] && x[2].parentNode === x[1] ? x[2] : null);
+  }
+  CX.home = [];
+  ui.app.removeAttribute('data-cx');
+  ui.app.removeAttribute('data-cxnav');
+  S.vizBig = false;
+  syncPanels();
+  setTimeout(cxSettle, 60);
+}
+
+// after a move: the displays measure their new places
+function cxSettle() {
+  if (!deckShown()) return;
+  fitClock();
+  setMarquee(S.marquee, true);
+  markCurrent(true);
+  kickViz(); vzKick(); lyRefresh(); lyKick();
+  if (S.mode === 'full' && B.vlist) B.vlist.update(false);
+}
+
+// F1: the library down the left - a column that folds away, or in a
+// narrow window a drawer that slides out over the middle
+function cxNarrow() { return !!(CX.mq && CX.mq.matches); }
+function cxLib() {
+  if (!CX.on) return;
+  if (cxNarrow()) { cxDir(!CX.dir); return; }
+  CX.nav = !CX.nav;
+  store.set('cxNav', CX.nav);
+  ui.app.setAttribute('data-cxnav', CX.nav ? '1' : '0');
+  cxPanels();
+  setTimeout(cxSettle, 60);                      // (the library got wider or narrower)
+}
+
+// the lamps on the rail
+function cxPanels() {
+  if (!CX.built) return;
+  var on = { lib: cxNarrow() ? CX.dir : CX.nav, lyr: S.showLyr, vis: S.showViz, que: S.showPl, big: S.vizBig }, k;
+  for (k in ui.cxFk) {
+    setAttr(ui.cxFk[k], 'data-on', on[k] ? '1' : '0');
+    setAttr(ui.cxFk[k], 'aria-pressed', on[k] ? 'true' : 'false');
+  }
+}
+
+// The equalizer at the right end of the bar: on or off, the ten bands as
+// little bars, and the preset (CUSTOM when the bands were set by hand).
+function cxEqIndex() {
+  var i, p;
+  for (i = 0; i < EQ_PRESETS.length; i++) {
+    p = EQ_PRESETS[i];
+    if (p[1] === S.eqPre && p[2].join(',') === S.eqG.join(',')) return i;
+  }
+  return -1;
+}
+function cxEq() {
+  if (!ui.cxEq) return;
+  var ok = eqOk(), i, n, v;
+  if (ui.cxEq.hidden === ok) ui.cxEq.hidden = !ok;
+  if (!ok || !CX.on) return;
+  setAttr(ui.cxEq, 'data-on', S.eqOn ? '1' : '0');
+  setAttr(ui.cxEqKey, 'aria-pressed', S.eqOn ? 'true' : 'false');
+  for (i = 0; i < 10; i++) {
+    v = ((eqDb(S.eqG[i]) + 12) / 24).toFixed(3);       // -12..+12 dB: an empty bar to a full one
+    if (ui.cxEqBars[i].__v !== v) { ui.cxEqBars[i].__v = v; ui.cxEqBars[i].style.setProperty('--lv', v); }
+  }
+  n = cxEqIndex();
+  cxSet(ui.cxEqName, 'eqn', n < 0 ? 'CUSTOM' : EQ_PRESETS[n][0]);
+}
+function cxEqToggle() {
+  S.eqOn = !S.eqOn;
+  eqStore(); syncPanel(); eqSend(); eqKeep();
+  cxEq();
+}
+function cxEqStep(d) {
+  var n = cxEqIndex(), len = EQ_PRESETS.length;
+  n = n < 0 ? (d > 0 ? 0 : len - 1) : (n + d + len) % len;
+  eqPreset(n);
+  syncPanel();
+  cxEq();
+}
+
+// A new song (refreshItem): the disc, the words around it, the names.
+function cxItem(it, info) {
+  if (!CX.on) return;
+  var key = it ? info.id + '|' + info.title + '|' + info.artist + '|' + info.art : '';
+  if (key !== CX.key) {
+    var first = CX.key === null, art = it && info.art ? artUrl(info.art, 360) : '';
+    CX.key = key;
+    cxDecode(ui.cxTitle, it ? info.title : 'NO SIGNAL', first);
+    cxDecode(ui.cxArtist, it ? (info.artist || 'UNKNOWN ARTIST') : 'PICK A SONG OR A PLAYLIST', first);
+    if (art) { if (ui.cxArt.getAttribute('src') !== art) ui.cxArt.setAttribute('src', art); }
+    else ui.cxArt.removeAttribute('src');
+    ui.cxDisc.setAttribute('data-empty', art ? '0' : '1');
+    ui.cxWords.textContent = cxWords(it, info);
+    if (!first && it) cxGlitch();
+  }
+  cxTrk();
+}
+
+// the words around the disc: the song, its artist and album, once around
+function cxWords(it, info) {
+  var unit = (it ? [info.title, info.artist, info.album].filter(Boolean).join('  ◆  ')
+    : 'MUSIC PLAYER  ◆  音響端末  ◆  TERMINAL MP-77  ◆  NO SIGNAL').toUpperCase() + '  ◆  ';
+  var w = cxWide(unit), s = '', n = 0, i;
+  if (w > 92) {
+    for (i = 0; i < unit.length && n < 86; i++) { s += unit.charAt(i); n += cxWide(unit.charAt(i)); }
+    return s + '…  ◆  ';
+  }
+  do { s += unit; n += w; } while (n + w <= 92);
+  return s;
+}
+
+// The time (refreshTime): the ring, the timeline's numbers, the readouts on the disc.
+function cxTime(t, d, idle) {
+  if (!CX.on) return;
+  var has = !idle && d > 0, p = has ? clamp01(t / d) : 0, q = Math.round(p * 1000) / 1000;
+  if (q !== CX.p) { CX.p = q; ui.cxDisc.style.setProperty('--cx-p', String(q)); }
+  cxSet(ui.cxT0, 't0', idle ? '--:--' : clock(t));
+  cxSet(ui.cxT1, 't1', has ? '-' + clock(Math.max(0, d - t)) : '--:--');
+  cxSet(ui.cxLen, 'len', has ? clock(d) : '--:--');
+  cxSet(ui.cxPct, 'pct', has ? ('00' + Math.floor(p * 100)).slice(-3) + '%' : '---%');
+  cxSet(ui.cxRem, 'rem', has ? 'T-' + clock(Math.max(0, d - t)) : '');
+  var tag = idle ? '' : clock(t);
+  if (ui.cxThumb && CX.txt.thumb !== tag) { CX.txt.thumb = tag; ui.cxThumb.setAttribute('data-t', tag); }
+}
+
+function cxState() {
+  if (!CX.on) return;
+  cxSet(ui.cxStTx, 'st', CX_STATE[S.state] || '');
+}
+
+// the tempo and the place in the queue, as the chips show them
+function cxTrk() {
+  if (!CX.on) return;
+  var b = (ui.chipBpm.textContent || '').replace(/\s*BPM$/, ''), bpm = /^\d+$/.test(b) ? b : '---';
+  cxSet(ui.cxBpm, 'bpm', bpm);
+  cxSet(ui.cxDiscBpm, 'dbpm', bpm === '---' ? '' : bpm + ' BPM');
+  cxSet(ui.cxTrk, 'trk', (ui.chipPos.textContent || '').replace('TRACK', 'TRK'));
+}
+
+// every second (the safety net): the time of day
+function cxSecond() {
+  if (!CX.on || !S.seen) return;
+  var d = new Date();
+  cxSet(ui.cxTod, 'tod', pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()));
+  cxTrk();
+  cxEq();
+  if (++CX.tick % 5 === 1) cxStats();
+}
+
+// the directory's readout: how many songs, albums, artists and playlists (bars on a log scale)
+function cxStats() {
+  if (!CX.on || !ui.cxStats) return;
+  var n = {
+    songs: DB.songsTotal || (DB.songs ? DB.songs.length : 0),
+    albums: DB.albums ? DB.albums.length : 0,
+    artists: DB.artists ? DB.artists.length : 0,
+    pls: navPlItems().length
+  }, top = Math.max(1, n.songs, n.albums, n.artists, n.pls), k, f;
+  for (k in n) {
+    cxSet(ui.cxStats[k][1], 'n-' + k, n[k] ? String(n[k]) : '--');
+    f = n[k] ? (Math.log(1 + n[k]) / Math.log(1 + top)).toFixed(3) : '0';
+    if (CX.txt['f-' + k] !== f) { CX.txt['f-' + k] = f; ui.cxStats[k][0].style.setProperty('--f', f); }
+  }
+}
+
+// the directory over the channel (narrow windows)
+function cxDir(on) {
+  CX.dir = !!on && CX.on;
+  if (ui.app) setAttr(ui.app, 'data-cxdir', CX.dir ? '1' : '0');
+  cxPanels();
+}
+
+// A name "decoded": it runs through random signs that settle, left to right.
+function cxDecode(el, text, now) {
+  cxStopDecode(el);
+  el.title = text;
+  if (now || !S.seen || cxCalm() || !text) { el.textContent = text; return; }
+  var n = text.length, dur = Math.min(950, 300 + n * 24), t0 = performance.now(), job = { dead: false };
+  el.__cx = job;
+  (function step() {
+    if (job.dead) return;
+    var k = Math.min(1, (performance.now() - t0) / dur), done = Math.floor(k * n), out = text.slice(0, done), i, c;
+    for (i = done; i < n; i++) {
+      c = text.charAt(i);
+      out += c === ' ' ? ' ' : CX_GLYPHS.charAt((Math.random() * CX_GLYPHS.length) | 0);
+    }
+    el.textContent = out;
+    if (k < 1) nextFrame(step); else el.__cx = null;
+  })();
+}
+function cxStopDecode(el) {
+  if (!el || !el.__cx) return;
+  el.__cx.dead = true;
+  el.__cx = null;
+  el.textContent = el.title;
+}
+
+// a short glitch on the "now playing" column when the song changes
+function cxGlitch() {
+  if (!S.seen || cxCalm()) return;
+  CX.gl = CX.gl === 1 ? 2 : 1;                   // (two names, so it starts over each time)
+  ui.cxNp.setAttribute('data-glitch', String(CX.gl));
+  clearTimeout(CX.glitchTimer);
+  CX.glitchTimer = setTimeout(function () { ui.cxNp.removeAttribute('data-glitch'); }, 700);
+}
+
+// The start-up sequence: as the player starts (or the terminal is switched
+// on), a few lines of a system coming up, then the terminal. A click or any
+// key skips it; it is left out when the system asks for less motion.
+function cxBoot() {
+  var ask = CX.bootAsk;
+  CX.bootAsk = false;
+  if (!CX.on || (CX.booted && !ask)) return;
+  CX.booted = true;
+  if (!S.cxBoot || !S.seen || document.hidden || cxCalm()) return;
+  if (!ask && performance.now() > 20000) return;           // only as the player starts
+  cxBootEnd(true);
+  var pls = navPlItems().length, lines = [
+    ['MP-77 SONIC TERMINAL', 'BIOS 4.2'],
+    ['MEMORY', '65536K OK'],
+    ['AUDIO BUS', 'ONLINE'],
+    ['PLAYLISTS', pls ? pls + ' INDEXED' : 'SCANNING'],
+    ['APPLE MUSIC LINK', S.music ? 'ESTABLISHED' : 'HANDSHAKE'],
+    ['INTERFACE', 'READY']
+  ];
+  var list = h('div', { class: 'cx-boot-lines' });
+  lines.forEach(function (x, i) {
+    list.appendChild(h('div', { class: 'cx-boot-ln', style: '--i:' + i }, h('span', { text: x[0] }), h('i'), h('b', { text: x[1] })));
+  });
+  ui.cxBoot = h('div', { class: 'cx-boot', 'aria-hidden': 'true' },
+    h('div', { class: 'cx-boot-in' },
+      h('div', { class: 'cx-boot-logo' }, h('b', { lang: 'ja', text: '音響端末' }), h('span', { text: 'MUSIC//PLAYER — TERMINAL MP-77' })),
+      list,
+      h('div', { class: 'cx-boot-bar' }, h('i'))));
+  ui.cxBoot.addEventListener('pointerdown', function () { cxBootEnd(false); });
+  ui.app.appendChild(ui.cxBoot);
+  CX.bootTimer = setTimeout(function () { cxBootEnd(false); }, 1250);
+}
+function cxBootEnd(now) {
+  var b = ui.cxBoot;
+  if (!b) return;
+  ui.cxBoot = null;
+  clearTimeout(CX.bootTimer);
+  if (now) { b.remove(); return; }
+  b.setAttribute('data-out', '1');
+  setTimeout(function () { b.remove(); }, 450);
 }
 
 // --------------------------------------------------------------- build UI ----
@@ -8244,6 +8788,7 @@ function buildApp() {
   ui.browser.insertBefore(arLayer('list'), ui.browser.firstChild);
   ui.app = root;
   syncPanels();
+  cxSync();
   return root;
 }
 // the layer that holds a part's picture (made once; applyAreas fills it)
@@ -8404,6 +8949,11 @@ function buildPanel() {
   body.appendChild(ui.userMsg);
   body.appendChild(ui.userFile);
 
+  body.appendChild(h('div', { class: 'mp-panel-sub' }, h('span', { text: 'INTERFACE' }), jp('画面'), h('span', { class: 'mp-grip' })));   // "screen"
+  // (V1 or V2, the layout itself: the last switch, at the bottom)
+  body.appendChild(h('button', { class: 'mp-opt', 'data-opt': 'cxBoot', type: 'button', role: 'switch', 'aria-checked': 'false' },
+    h('span', { text: 'Show the terminal\'s start-up sequence when the player opens (V2)' }),
+    h('span', { class: 'mp-switch' }, h('i', { class: 'mp-led' }))));
   body.appendChild(h('div', { class: 'mp-panel-sub' }, h('span', { text: 'COMPACT PLAYER' }), jp('設定'), h('span', { class: 'mp-grip' })));   // "settings"
   body.appendChild(h('button', { class: 'mp-opt', 'data-opt': 'autoCompact', type: 'button', role: 'switch', 'aria-checked': 'false' },
     h('span', { text: 'Shrink to the compact player when music starts' }),
@@ -8463,6 +9013,14 @@ function buildPanel() {
     h('span', { class: 'mp-kbd', text: 'Q' }), h('span', { text: ' queue    ' }),
     h('span', { class: 'mp-kbd', text: '[ ]' }), h('span', { text: ' change effect    ' }),
     h('span', { class: 'mp-kbd', text: 'F' }), h('span', { text: ' visualizer fills the window' })));
+
+  // ---- the version: V2 is the terminal (音響端末), V1 the classic layout, with
+  //      the cyberpunk themes dressing it (CP_THEMES) ----
+  body.appendChild(h('div', { class: 'mp-panel-sub mp-ver-head' }, h('span', { text: 'VERSION' }), jp('バージョン'), h('span', { class: 'mp-grip' })));
+  var v1Text = h('span', { class: 'mp-ver-text' }, h('b', { class: 'mp-ver', text: 'V1' }));
+  v1Text.appendChild(document.createTextNode('The classic layout, with the cyberpunk themes (Terminal, VFD, Hazard, Neon Noir). Off: V2, the terminal'));
+  body.appendChild(h('button', { class: 'mp-opt', 'data-opt': 'v1', type: 'button', role: 'switch', 'aria-checked': 'false' },
+    v1Text, h('span', { class: 'mp-switch' }, h('i', { class: 'mp-led' }))));
   panel.appendChild(body);
 
   wrap.appendChild(panel);
@@ -8474,6 +9032,9 @@ function buildPanel() {
     if (opt) {
       var key = opt.getAttribute('data-opt');
       if (key === 'onTop') setOnTop(!S.onTop);
+      // V1 on: the classic layout; off: V2, the terminal (with its start-up sequence)
+      else if (key === 'v1') { S.cx = !S.cx; store.set('cxUi', S.cx); CX.bootAsk = S.cx; applyTheme(); cxSync(); syncPanel(); }
+      else if (key === 'cxBoot') { S.cxBoot = !S.cxBoot; store.set('cxBoot', S.cxBoot); syncPanel(); }
       else if (key === 'autoCompact') { S.autoCompact = !S.autoCompact; store.set('autoCompact', S.autoCompact); syncPanel(); }
       else if (key === 'eqOn') { S.eqOn = !S.eqOn; eqStore(); syncPanel(); eqSend(); eqKeep(); }
       else if (key === 'popup' || key === 'discord') {
@@ -8640,9 +9201,11 @@ function syncPanel() {
   if (ui.userTools) { ui.userTools.hidden = !userTheme(S.theme); disarmDelete(); }
   for (i = 0; i < sw.length; i++)
     sw[i].setAttribute('aria-pressed', sw[i].getAttribute('data-theme') === themeNow().id ? 'true' : 'false');
-  var opts = ui.panelWrap.querySelectorAll('[data-opt]');
-  for (i = 0; i < opts.length; i++)
-    opts[i].setAttribute('aria-checked', S[opts[i].getAttribute('data-opt')] ? 'true' : 'false');
+  var opts = ui.panelWrap.querySelectorAll('[data-opt]'), key;
+  for (i = 0; i < opts.length; i++) {
+    key = opts[i].getAttribute('data-opt');
+    opts[i].setAttribute('aria-checked', (key === 'v1' ? !S.cx : S[key]) ? 'true' : 'false');   // (V1: the terminal is off)
+  }
   if (ui.popRow) {
     ui.popRow.hidden = !S.popup;
     var pops = ui.popRow.querySelectorAll('[data-pop]');
@@ -8795,6 +9358,7 @@ function moveSel(delta) {
 
 function onKey(e) {
   var typing = false, t = e.target, tag = (t && t.tagName) || '';
+  if (ui.cxBoot) cxBootEnd(false);        // (any key skips the terminal's start-up sequence)
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) typing = true;
 
   if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.key === 'm' || e.key === 'M')) {
@@ -8977,13 +9541,13 @@ whenBody(function () {
     floatCheck();
     keepAttached();
     rcWatch();
-    if (deckShown()) { refreshState(); refreshTime(); vzKick(); lyRefresh(); lyKick(); }
+    if (deckShown()) { refreshState(); refreshTime(); vzKick(); lyRefresh(); lyKick(); cxSecond(); }
   }, 1000);
 });
 
 // handy when poking around in DevTools (F12)
 window.__mp = {
-  state: S, themes: THEMES, db: DB, browser: B, setTheme: setTheme, setMode: setMode, go: go, float: FLOAT,
+  state: S, themes: THEMES, db: DB, browser: B, cx: CX, cxSync: cxSync, cxBoot: cxBoot, refreshAll: refreshAll, setTheme: setTheme, setMode: setMode, go: go, float: FLOAT,
   sound: AU, viz: VZ, effects: EFFECTS, lyrics: LY, clock: CK,
   setPanel: setPanel, setEffect: vzSet, setVizBig: setVizBig, vizRetry: vzRetry, setOnTop: setOnTop,
   parseTtml: parseTtml, fetchLyrics: lyFetch, showLyrics: lyShow, songIdsFrom: songIdsFrom,
