@@ -8,6 +8,8 @@
 //   - slide a small card into a corner of the screen when the song changes,
 //     over whatever app is in front, a full-screen one too (Card). It never
 //     takes the keyboard or the mouse: clicks go straight through it.
+//   - take commands from Focus, the focus clock (Control): play a playlist,
+//     pause, resume, over a socket only this user can open.
 //   - show the song on the listener's Discord profile (Discord), by talking
 //     to the Discord app on this Mac over its local socket. Nothing goes
 //     anywhere unless the listener switched that on and gave it an
@@ -95,6 +97,101 @@ func readAll(_ fd: Int32, _ n: Int) -> Data? {
         got += r
     }
     return buf
+}
+
+// --------------------------------------------------- other programs (Focus) --
+// Focus, the focus clock, starts a playlist when a focus session starts and
+// pauses the music for breaks. It connects to a socket that only this user
+// can open, writes one line - play|<playlist name>, pause, resume, now and
+// the like (see onControl in skin.js for the list) - and reads one line back.
+// Focus's MUSIC CONTROL deck asks "now" about once a second while it shows. The page does the work (onControl in skin.js); this
+// passes the line on as ctl|<n>|<line> and the answer back from ctlr|<n>|...
+enum Control {
+    static let path = NSHomeDirectory() + "/Library/Application Support/Music Player/control.sock"
+    static var waiting: [String: Int32] = [:]        // (main thread only)
+    static let verbs: Set<String> = ["play", "pause", "resume", "toggle", "stop", "prev", "next",
+                                     "seek", "volume", "playlists", "now"]
+    static var next = 1
+
+    static func start() {
+        let dir = (path as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        unlink(path)
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return }
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        let room = MemoryLayout.size(ofValue: addr.sun_path)
+        guard bytes.count < room else { close(fd); return }
+        withUnsafeMutablePointer(to: &addr.sun_path) {
+            $0.withMemoryRebound(to: UInt8.self, capacity: room) { p in
+                for (i, b) in bytes.enumerated() { p[i] = b }
+                p[bytes.count] = 0
+            }
+        }
+        let bound = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard bound == 0, listen(fd, 4) == 0 else { close(fd); return }
+        chmod(path, 0o600)
+        let t = Thread {
+            while true {
+                let c = accept(fd, nil, nil)
+                if c < 0 { if errno == EINTR { continue }; break }
+                serve(c)
+            }
+        }
+        t.name = "control"
+        t.start()
+    }
+
+    // (on the control thread) one line in; the answer goes out from answer()
+    static func serve(_ c: Int32) {
+        var tv = timeval(tv_sec: 3, tv_usec: 0)
+        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        var got = [UInt8]()
+        var chunk = [UInt8](repeating: 0, count: 512)
+        while got.count < 4096 && !got.contains(10) {
+            let n = read(c, &chunk, chunk.count)
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { break }
+            got += chunk[0..<n]
+        }
+        guard let end = got.firstIndex(of: 10),
+              let line = String(bytes: got[..<end], encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              Control.verbs.contains(String(line.split(separator: "|", maxSplits: 1).first ?? ""))
+        else {
+            _ = writeAll(c, Data("err|unknown command\n".utf8))
+            close(c)
+            return
+        }
+        DispatchQueue.main.async {
+            let id = String(next)
+            next += 1
+            waiting[id] = c
+            Browser.send("ctl|" + id + "|" + line)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                if let fd = waiting.removeValue(forKey: id) {
+                    _ = writeAll(fd, Data("err|Music Player did not answer\n".utf8))
+                    close(fd)
+                }
+            }
+        }
+    }
+
+    // ctlr|<n>|<answer> from the page
+    static func answer(_ text: String) {
+        let rest = text.dropFirst(5)
+        guard let bar = rest.firstIndex(of: "|") else { return }
+        let id = String(rest[..<bar])
+        guard let fd = waiting.removeValue(forKey: id) else { return }
+        let body = String(rest[rest.index(after: bar)...]).replacingOccurrences(of: "\n", with: " ")
+        _ = writeAll(fd, Data((body + "\n").utf8))
+        close(fd)
+    }
+
+    static func stop() { unlink(path) }
 }
 
 // ------------------------------------------------------------- the song --
@@ -632,6 +729,8 @@ final class Helper {
             }
         case "np":
             onNowPlaying(String(text.dropFirst(3)))
+        case "ctlr":
+            Control.answer(text)
         default:
             break
         }
@@ -679,6 +778,7 @@ final class Helper {
     }
 
     func closed() {
+        Control.stop()
         if discordUsed { discord.close() }
         exit(0)
     }
@@ -687,5 +787,6 @@ final class Helper {
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)     // no Dock icon, no menu bar
 let helper = Helper()
+Control.start()
 Browser.listen({ helper.handle($0) }, closed: { helper.closed() })
 app.run()

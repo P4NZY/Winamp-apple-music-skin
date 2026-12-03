@@ -153,7 +153,8 @@ $cscArgs = @(
     '/reference:System.Core.dll',            # named pipes (Discord)
     $src,
     (Join-Path $here 'src\AudioTap.cs'),     # sound capture for the visualizer
-    (Join-Path $here 'src\NowPlaying.cs')    # the "now playing" card, and Discord
+    (Join-Path $here 'src\NowPlaying.cs'),   # the "now playing" card, and Discord
+    (Join-Path $here 'src\ControlPipe.cs')   # commands from Focus, the focus clock
 )
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compile failed (csc exit code $LASTEXITCODE)." }

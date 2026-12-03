@@ -3158,6 +3158,76 @@ function onHostMessage(e) {
   else if (d.lastIndexOf('caps|', 0) === 0) npCaps(d.slice(5, 80));
   else if (d.lastIndexOf('discord|', 0) === 0) { NP.dc = d.slice(8, 20); syncPanel(); }
   else if (d.lastIndexOf('net|', 0) === 0) netDone(d);
+  else if (d.lastIndexOf('ctl|', 0) === 0) onControl(d);
+}
+
+// Commands from another program on this computer - Focus, the focus clock -
+// passed on by the app (Windows) or the helper (Mac), each with a number the
+// answer goes back with:
+//   ctl|<n>|play|<playlist name>   play that playlist of the library
+//   ctl|<n>|pause                  ctl|<n>|resume (or play)   ctl|<n>|toggle
+//   ctl|<n>|stop   ctl|<n>|prev   ctl|<n>|next
+//   ctl|<n>|seek|<seconds>         ctl|<n>|volume|<slider position 0-1>
+//   ctl|<n>|playlists              the names of the library's playlists
+//   ctl|<n>|now                    what is playing, for Focus's own little deck
+// answered  ctlr|<n>|ok   ctlr|<n>|err|<why>   ctlr|<n>|playlists|<name>\x1f<name>...
+//           ctlr|<n>|now|<play/pause/stop/load>\x1f<position ms>\x1f<length ms>\x1f<volume
+//                 slider position 0-1>\x1f<title>\x1f<artist>\x1f<cover address, 160 px>
+function onControl(d) {
+  var p = d.split('|'), id = p[1] || '', cmd = p[2] || '', arg = p.slice(3).join('|');
+  if (!/^\d{1,9}$/.test(id)) return;
+  function answer(t) { send('ctlr|' + id + '|' + t); }
+  function withPlaylists(then) {
+    if (DB.playlists) { then(DB.playlists); return; }
+    if (!authorized()) { answer('err|Music Player is not signed in to Apple Music'); return; }
+    loadPlaylists().then(then, function () { answer('err|Music Player could not load the playlists'); });
+  }
+  var playing = false;
+  try { playing = !!S.music.isPlaying; } catch (e) {}
+  if (cmd === 'pause') {
+    if (playing) ACT.pause();
+    answer('ok');
+  } else if (cmd === 'resume' || cmd === 'play') {
+    if (!playing) ACT.play();
+    answer('ok');
+  } else if (cmd === 'toggle') {
+    togglePlay();
+    answer('ok');
+  } else if (cmd === 'stop') { ACT.stop(); answer('ok'); }
+  else if (cmd === 'prev') { ACT.prev(); answer('ok'); }
+  else if (cmd === 'next') { ACT.next(); answer('ok'); }
+  else if (cmd === 'seek') {
+    var at = parseFloat(arg);
+    if (at >= 0) call('seekToTime', at);
+    answer('ok');
+  } else if (cmd === 'volume') {
+    var x = parseFloat(arg);
+    if (x >= 0 && x <= 1) setVolumePos(x);
+    answer('ok');
+  } else if (cmd === 'now') {
+    var it = nowItem(), info = itemInfo(it), pos = 0, vol = 0, US1 = '\x1f';
+    var st = !it ? 'stop' : starting() ? 'load' : S.stable === 'playing' ? 'play' : S.stable === 'paused' ? 'pause' : 'stop';
+    try { pos = Math.round((S.music.currentPlaybackTime || 0) * 1000); } catch (e) {}
+    try { vol = posFromVol(S.music.volume || 0); } catch (e) {}
+    var clean = function (t) { return String(t || '').replace(/[\x00-\x1f]+/g, ' ').slice(0, 300); };
+    var art = it && /^https:\/\//.test(info.art) ? info.art.replace('{w}', 160).replace('{h}', 160).replace('{f}', 'jpg').replace('{c}', 'bb') : '';
+    answer('now|' + [st, pos, Math.round(info.dur * 1000), vol.toFixed(3), clean(it ? info.title : ''), clean(info.artist), clean(art)].join(US1));
+  } else if (cmd === 'playlists') {
+    withPlaylists(function (list) {
+      answer('playlists|' + list.map(function (x) { return String(x.n).replace(/[\x00-\x1f|]+/g, ' '); }).join('\x1f'));
+    });
+  } else if (cmd === 'play') {
+    var want = arg.trim().toLowerCase();
+    withPlaylists(function (list) {
+      var pl = null;
+      list.forEach(function (x) { if (!pl && String(x.n).trim().toLowerCase() === want) pl = x; });
+      if (!pl) { answer('err|No playlist called "' + arg.trim() + '" in Music Player'); return; }
+      if (!S.music) { answer('err|Music Player is still starting'); return; }
+      dlog('focus clock: playing ' + pl.n);
+      startQueue({ playlist: pl.id }, undefined);
+      answer('ok');
+    });
+  } else answer('err|unknown command');
 }
 
 // The window went out of sight (minimised, covered by a game) or came back.
