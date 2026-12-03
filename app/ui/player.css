@@ -933,7 +933,8 @@ html[data-mp-caps~="eq"] .mp-eq-opts { display: block; }
   z-index: -3;
   pointer-events: none;
   background: var(--mp-photo) var(--mp-photo-x, 50%) var(--mp-photo-y, 50%) / cover no-repeat;
-  filter: blur(var(--mp-photo-blur, 0px)) var(--mp-photo-fx, );
+  /* (--mp-photo-fx: its blur and colour knobs, or none: player.js, photoFilter) */
+  filter: var(--mp-photo-fx, none);
   /* (--mp-photo-flip: mirrored about the middle of the player, or nothing) */
   transform: var(--mp-photo-flip, scaleX(1)) scale(var(--mp-photo-k, 1));
   transform-origin: var(--mp-photo-x, 50%) var(--mp-photo-y, 50%);
@@ -957,7 +958,7 @@ html[data-mp-caps~="eq"] .mp-eq-opts { display: block; }
   pointer-events: none;
   object-fit: cover;
   object-position: var(--mp-photo-x, 50%) var(--mp-photo-y, 50%);
-  filter: blur(var(--mp-photo-blur, 0px)) var(--mp-photo-fx, );
+  filter: var(--mp-photo-fx, none);
   transform: var(--mp-photo-flip, scaleX(1)) scale(var(--mp-photo-k, 1));
   transform-origin: var(--mp-photo-x, 50%) var(--mp-photo-y, 50%);
 }
@@ -985,6 +986,17 @@ html[data-mp-seen="0"] #mp-app[data-photo-kind="anim"]::before { display: none; 
   background: rgba(var(--mp-lcd-bg-rgb), var(--mp-glass, .75));
   -webkit-backdrop-filter: blur(9px);
   backdrop-filter: blur(9px);
+}
+/* ...without blurring it again when it is blurred a lot already (the "Album
+   cover" theme's is): that looks the same, and the blur would cost the
+   graphics card work at every frame the meter or a list moves (player.js
+   sets data-photo-soft, see photoSoft) */
+#mp-app[data-photo-soft] .mpc-lcd,
+#mp-app[data-photo-soft] .mpa-browser,
+#mp-app[data-photo-soft] .mpc-pl-list,
+#mp-app[data-photo-soft] .mpp-screen:not(.mpv-screen) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* ---- pictures for parts of the player ----
@@ -1019,7 +1031,7 @@ html[data-mp-mode="compact"] .mp-ar-nav { display: none !important; }
   position: absolute;
   inset: calc(var(--ar-b, 0px) * -2.5);
   background: var(--ar-pic, none) var(--ar-x, 50%) var(--ar-y, 50%) / cover no-repeat;
-  filter: blur(var(--ar-b, 0px)) var(--ar-fx, );
+  filter: var(--ar-fx, none);               /* (its blur and colour knobs: player.js, photoFilter) */
   transform: scale(var(--ar-k, 1));
   transform-origin: var(--ar-x, 50%) var(--ar-y, 50%);
 }
@@ -1069,6 +1081,12 @@ html[data-mp-seen="0"] .mp-ar[data-kind="anim"] > .mp-ar-pic { display: none; }
   background: rgba(var(--mp-lcd-bg-rgb), var(--mp-glass-top, .75));
   -webkit-backdrop-filter: blur(9px);
   backdrop-filter: blur(9px);
+}
+/* (not blurred again when it is blurred a lot already: as data-photo-soft above) */
+#mp-app[data-ar-top-soft] .mpc-deck .mpc-lcd,
+#mp-app[data-ar-top-soft] .mpa-search {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -1488,6 +1506,11 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 }
 .mpa-pl-reset:hover { opacity: 1; color: var(--mp-lit); border-color: var(--mp-lit); }
 .mpa-pl-reset[hidden] { display: none; }
+/* The PLAYLISTS row can't hold its Japanese label as well as RESET (it would
+   push RESET out of the panel), so the label steps aside while RESET shows,
+   and the ridges keep a good width either way. */
+.mpa-nav-sec .mp-grip { min-width: 28px; }
+.mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) .mp-jp { display: none; }
 .mpa-nav-item {
   display: flex;
   align-items: center;
@@ -1574,6 +1597,183 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 .mpb-actions .mpc-lib[hidden] { display: none; }
 /* the ADD key once the album or playlist is in the library: a lit lamp, not a dead key */
 .mpb-actions .mpc-lib[data-done="1"] { opacity: 1; color: var(--mp-lit) !important; }
+
+/* An album's or a playlist's own page (data-hero, set by setHead): a big
+   cover, a small PLAYLIST / ALBUM label over the name, PLAY and SHUFFLE under
+   the name, and the cover's colours glowing behind (--mpb-glow holds the
+   cover's address). Scrolling the list folds it into the small bar of the
+   other pages, in step with the scroll ("the fold", below). */
+.mpb-kind { display: none; }
+.mpa-browser[data-hero="1"] > * {
+  --mpb-hero: 168px;                        /* the cover, open */
+  --mpb-hero-t: 30px;                       /* the name, open */
+  --mpb-lines: 2;                           /* lines the name may take, open */
+  --mpb-bw: 48px;                           /* the BACK key and its gap (0 without one) */
+  --mpb-hs: 76px;                           /* the header folded: the small bar */
+  --mpb-ch: 24px;                           /* the column header under it */
+  --mpb-dd: calc(var(--mpb-hero) - 42px);   /* how far the list scrolls while the header folds */
+}
+.mpa-browser[data-hero="1"]:has(.mpb-back[hidden]) > * { --mpb-bw: 0px; }
+/* smaller where there is less room: a short window, a narrow list */
+@media (max-height: 720px) {
+  .mpa-browser[data-hero="1"] > * { --mpb-hero: 124px; --mpb-hero-t: 24px; --mpb-lines: 1; }
+}
+@container (max-width: 560px) {
+  .mpa-browser[data-hero="1"] > * { --mpb-hero: 124px; --mpb-hero-t: 24px; --mpb-lines: 1; }
+}
+@container (max-width: 420px) {
+  .mpa-browser[data-hero="1"] > * { --mpb-hero: 108px; --mpb-hero-t: 20px; --mpb-lines: 1; }
+}
+
+/* the header, open */
+.mpa-browser[data-hero="1"] > .mpb-head {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  align-items: flex-end;
+  gap: 18px;
+  padding: 16px 18px 18px;
+}
+/* the glow: one size whatever the header's height (it is only cut shorter),
+   so it is not redrawn while the header folds */
+.mpa-browser[data-hero="1"] > .mpb-head::before {
+  content: '';
+  position: absolute;
+  top: -40px;
+  left: -40px;
+  right: -40px;
+  height: calc(var(--mpb-hero) + 114px);
+  z-index: -1;
+  pointer-events: none;
+  background: var(--mpb-glow) center / cover no-repeat;
+  filter: blur(34px) saturate(1.25);
+  opacity: .4;
+  -webkit-mask-image: linear-gradient(180deg, #000 25%, transparent 88%);
+  mask-image: linear-gradient(180deg, #000 25%, transparent 88%);
+}
+.mpa-browser[data-hero="1"] .mpb-back { align-self: flex-start; }
+.mpa-browser[data-hero="1"] .mpb-art {
+  width: var(--mpb-hero);
+  height: var(--mpb-hero);
+  border-radius: 8px;
+  border-color: color-mix(in srgb, var(--mp-lcd-fg) 22%, transparent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
+}
+.mpa-browser[data-hero="1"] .mpb-titles { display: flex; flex-direction: column; gap: 0; align-self: flex-end; margin-bottom: 44px; }
+.mpa-browser[data-hero="1"] .mpb-kind {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  max-height: 16px;
+  margin-bottom: 7px;
+  overflow: hidden;
+  font: 800 10px/1 var(--mp-f-ui);
+  letter-spacing: .26em;
+  color: var(--mp-lcd-dim);
+  white-space: nowrap;
+}
+.mpa-browser[data-hero="1"] .mpb-kind .mp-jp { font-size: 11px; font-weight: 400; letter-spacing: .1em; }
+.mpa-browser[data-hero="1"] .mpb-title { font-size: var(--mpb-hero-t); line-height: 1.15; column-gap: 0; margin-bottom: 7px; }
+.mpa-browser[data-hero="1"] .mpb-title .tx {        /* a long name may take two lines */
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--mpb-lines);
+  max-height: calc(var(--mpb-lines) * 1.15em);
+  overflow-wrap: anywhere;
+}
+.mpa-browser[data-hero="1"] .mpb-title > .mp-jp { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; }
+.mpa-browser[data-hero="1"] .mpb-meta { font-size: 12.5px; }
+.mpa-browser[data-hero="1"] .mpb-actions { position: absolute; left: calc(var(--mpb-bw) + var(--mpb-hero) + 36px); bottom: 18px; }
+
+/* The fold. The list lies under the header (its top padding is the room the
+   open header takes over the small bar's), and as it scrolls, one
+   scroll-driven animation per part takes the header from open to the small
+   bar: the cover shrinks, the label fades, the name steps down to its usual
+   size, the keys slide from under the name to the right, and the header's
+   edge - with the column header on it - rises exactly as far as the list
+   does, so the two move as one. Folded, the list goes on scrolling under the
+   column header. (Without scroll-driven animations the header just stays
+   open.) */
+@supports (animation-timeline: --mpb-list) {
+  .mpa-browser[data-hero="1"] { grid-template-rows: minmax(0, 1fr); timeline-scope: --mpb-list; }
+  .mpa-browser[data-hero="1"] > :is(.mpb-head, .mpb-cols, .mpb-body) { grid-area: 1 / 1; }
+  .mpa-browser[data-hero="1"] > .mpb-body {
+    margin-top: calc(var(--mpb-hs) + var(--mpb-ch));
+    padding-top: var(--mpb-dd);
+    scroll-timeline: --mpb-list block;
+  }
+  /* room enough below a short list for the header to fold all the way */
+  .mpa-browser[data-hero="1"] > .mpb-body > .mpv-space { min-height: calc(100% + var(--mpb-dd)); }
+  /* (the header covers the top of the list, its scroll bar included: it gets
+     the display's own colour, unless a picture of the list's lies under it) */
+  .mpa-browser[data-hero="1"] > .mpb-head { align-self: start; z-index: 1; border-bottom: 0; background-color: var(--mp-lcd-bg); }
+  .mpa-browser[data-hero="1"] > .mpb-cols { background-color: var(--mp-lcd-bg); }
+  #mp-app[data-ar-list] .mpa-browser[data-hero="1"] > :is(.mpb-head, .mpb-cols) { background-color: transparent; }
+  .mpa-browser[data-hero="1"] > .mpb-cols {
+    align-self: start;
+    z-index: 1;
+    box-shadow: inset 0 1px 0 var(--mp-lcd-line);      /* the header's edge */
+  }
+  .mpa-browser[data-hero="1"] :is(.mpb-head, .mpb-cols, .mpb-back, .mpb-art, .mpb-titles, .mpb-kind, .mpb-title, .mpb-meta, .mpb-actions),
+  .mpa-browser[data-hero="1"] .mpb-title > :is(.tx, .mp-jp) {
+    animation-duration: auto;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: --mpb-list;
+    animation-range: 0px var(--mpb-dd);
+  }
+  .mpa-browser[data-hero="1"] > .mpb-head { animation-name: mpb-f-head; }
+  .mpa-browser[data-hero="1"] > .mpb-cols { animation-name: mpb-f-cols; }
+  .mpa-browser[data-hero="1"] .mpb-back { animation-name: mpb-f-back; }
+  .mpa-browser[data-hero="1"] .mpb-art { animation-name: mpb-f-art; }
+  .mpa-browser[data-hero="1"] .mpb-titles { animation-name: mpb-f-titles; }
+  .mpa-browser[data-hero="1"] .mpb-kind { animation-name: mpb-f-kind; }
+  .mpa-browser[data-hero="1"] .mpb-title { animation-name: mpb-f-title; }
+  .mpa-browser[data-hero="1"] .mpb-title > .tx { animation-name: mpb-f-tx; }
+  .mpa-browser[data-hero="1"] .mpb-title > .mp-jp { animation-name: mpb-f-jp; }
+  .mpa-browser[data-hero="1"] .mpb-meta { animation-name: mpb-f-meta; }
+  .mpa-browser[data-hero="1"] .mpb-actions { animation-name: mpb-f-act; }
+  /* folded all the way (data-fold, heroFold): the name on one line, cut short */
+  .mpa-browser[data-hero="1"][data-fold="1"] .mpb-title .tx { display: block; white-space: nowrap; text-overflow: ellipsis; }
+}
+@keyframes mpb-f-head {
+  from { height: calc(var(--mpb-hero) + 34px); padding: 16px 18px 18px; column-gap: 18px; }
+  to { height: var(--mpb-hs); padding: 10px 14px; column-gap: 12px; }
+}
+@keyframes mpb-f-cols {
+  from { transform: translateY(calc(var(--mpb-hero) + 34px)); }
+  to { transform: translateY(var(--mpb-hs)); }
+}
+@keyframes mpb-f-back { from { margin-top: 0; } to { margin-top: 13px; } }
+@keyframes mpb-f-art {
+  from { width: var(--mpb-hero); height: var(--mpb-hero); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+  to { width: 56px; height: 56px; border-radius: 5px; box-shadow: 0 0 0 rgba(0, 0, 0, 0); }
+}
+@keyframes mpb-f-titles {
+  from { margin-bottom: 44px; padding-right: 0px; }
+  to { margin-bottom: 7px; padding-right: calc(var(--mpb-aw, 220px) + 12px); }
+}
+@keyframes mpb-f-kind {
+  0% { opacity: 1; max-height: 16px; margin-bottom: 7px; }
+  45% { opacity: 0; }
+  100% { opacity: 0; max-height: 0; margin-bottom: 0; }
+}
+@keyframes mpb-f-title {
+  from { font-size: var(--mpb-hero-t); margin-bottom: 7px; column-gap: 0px; }
+  to { font-size: 20px; margin-bottom: 5px; column-gap: 10px; }
+}
+@keyframes mpb-f-tx { from { max-height: calc(var(--mpb-lines) * 1.15em); } to { max-height: 1.15em; } }
+@keyframes mpb-f-jp {                 /* the プレイリスト beside the name, only in the small bar */
+  0%, 55% { max-width: 0; opacity: 0; }
+  100% { max-width: 9em; opacity: 1; }
+}
+@keyframes mpb-f-meta { from { font-size: 12.5px; } to { font-size: 11.5px; } }
+@keyframes mpb-f-act {
+  from { left: calc(var(--mpb-bw) + var(--mpb-hero) + 36px); bottom: 18px; transform: translate(0, 0); }
+  to { left: calc(100% - 14px); bottom: 50%; transform: translate(-100%, 50%); }
+}
 
 /* column header of the track table */
 .mpb-cols { display: none; height: 24px; padding-right: 12px; border-bottom: 1px solid var(--mp-lcd-line); color: var(--mp-lcd-dim); font: 10px/24px var(--mp-f-mono); letter-spacing: .12em; }
@@ -2162,13 +2362,47 @@ html[data-mp-mode="compact"] .mpc-pl { flex: 1 1 250px; }
   height: 24px;
   padding: 0 10px 0 2px;
   cursor: default;
+  /* a long queue is thousands of rows: the ones out of sight are not laid
+     out or drawn (each is 24px tall all the same, so scrolling to the
+     playing song lands where it did) */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 24px;
 }
 .mpc-row:hover { background: var(--mp-lcd-faint); }
 .mpc-row .n { text-align: right; opacity: .6; }
 .mpc-row .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mpc-row .d { opacity: .7; font-variant-numeric: tabular-nums; }
 .mpc-row[data-sel="1"] { background: color-mix(in srgb, var(--mp-lcd-fg) 20%, var(--mp-lcd-bg)); }
-.mpc-row[data-cur="1"] { color: #fff; text-shadow: var(--mp-glow); font-weight: 700; }
+/* where songs from GET RECOMMENDATIONS start in the queue */
+.mpc-sep {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 22px;
+  margin-top: 4px;
+  padding: 0 10px 0 12px;
+  color: var(--mp-lcd-fg);
+  font: 800 9px/1 var(--mp-f-ui);
+  letter-spacing: .2em;
+  white-space: nowrap;
+  pointer-events: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 22px;
+}
+.mpc-sep .mpc-sep-t { opacity: .8; }
+.mpc-sep .mp-jp { font-size: 10px; font-weight: 400; letter-spacing: .08em; opacity: .6; }
+.mpc-sep-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--mp-lcd-fg), transparent);
+  opacity: .45;
+}
+.mpc-row[data-cur="1"] {
+  color: #fff;
+  text-shadow: var(--mp-glow);
+  font-weight: 700;
+  content-visibility: visible;      /* (its glow reaches past the row, which "auto" would cut off) */
+}
 .mpc-row[data-cur="1"] .n { opacity: 1; }
 .mpc-empty {
   display: grid;
@@ -2351,7 +2585,9 @@ html[data-mp-mode] .only-narrow { display: none; }
     grid-template-rows: auto auto auto minmax(0, 1fr) auto;
     grid-template-areas: "strip" "deck" "nav" "browser" "side";
   }
-  html[data-mp-mode="full"] .mpa-side { flex-direction: row; height: 31vh; min-height: 170px; padding: 0 10px 10px; }
+  /* the panels under the list give up height first in a short window, so the
+     list keeps room for a few songs */
+  html[data-mp-mode="full"] .mpa-side { flex-direction: row; height: clamp(120px, calc(100vh - 486px), 31vh); padding: 0 10px 10px; }
   html[data-mp-mode="full"] .mpp-viz, html[data-mp-mode="full"] .mpp-lyr, html[data-mp-mode="full"] .mpc-pl { flex: 1 1 0; }
   html[data-mp-mode="full"] .only-narrow { display: grid; }
   html[data-mp-mode="full"] .mpc-deck {

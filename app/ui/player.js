@@ -247,7 +247,7 @@ var COVER = {
   pal: null,            // the six colours from that cover (null: none, the last built-in theme stands in)
   jpeg: '',             // a small copy of the cover, for the app's "now playing" card
   big: '',              // address of the copy shown, blurred, behind the player
-  from: null, to: null, t0: 0, raf: 0, tok: 0, n: 0
+  from: null, to: null, t0: 0, raf: 0, tok: 0, n: 0, last: 0
 };
 
 function themeNow() {
@@ -302,6 +302,7 @@ function ownVars(t) {
 
 function applyTheme() {
   var t = themeNow(), pin = floatOk() ? '1' : '0', own = (t.user || t.live) ? ownVars(t) : null, sig = own ? own.join('|') : '';
+  var font = own ? own[8] + '|' + own[9] : '';           // (the lettering alone: see fitClock below)
   // the page's <html>, and the floating compact player's (Mac) when it is open
   [document.documentElement, FLOAT.win && FLOAT.win.document.documentElement].forEach(function (root) {
     if (!root) return;
@@ -312,7 +313,10 @@ function applyTheme() {
     if (root.__mpOwn !== sig || (sig && !root.style.getPropertyValue('--mp-shell-a'))) {
       OWN_VARS.forEach(function (name, i) { if (own && own[i]) root.style.setProperty(name, own[i]); else root.style.removeProperty(name); });
       root.__mpOwn = sig;
-      if (root === document.documentElement) setTimeout(fitClock, 0);      // other lettering can be wider
+      // other lettering can be wider: the clock is fitted again - but not for
+      // new colours alone ("Album cover" changes them many times a second
+      // while it glides, and fitting the clock means measuring the page)
+      if (root === document.documentElement && root.__mpFont !== font) { root.__mpFont = font; setTimeout(fitClock, 0); }
     }
   });
   // the page shows a plate saying where the player went while it floats
@@ -662,9 +666,22 @@ function dropFont(key) {
 // video cannot be a CSS background, so that one is an element of its own
 // (ui.bgv), laid out by the same variables.
 var PHOTO_VARS = ['--mp-photo', '--mp-photo-x', '--mp-photo-y', '--mp-photo-k', '--mp-photo-tint', '--mp-photo-blur', '--mp-glass', '--mp-photo-fx', '--mp-photo-flip'];
-// the colour knobs of a picture, as a CSS filter
+// the blur and the colour knobs of a picture, as a CSS filter - "none" when
+// they leave it as it is (a filter that changes nothing still costs a pass
+// of the graphics card)
 function photoFilter(p) {
-  return 'brightness(' + ((p.bright || 100) / 100).toFixed(2) + ') saturate(' + ((p.sat === 0 ? 0 : p.sat || 100) / 100).toFixed(2) + ')';
+  var b = (p.bright || 100) / 100, s = (p.sat === 0 ? 0 : p.sat || 100) / 100, out = [];
+  if (p.blur > 0) out.push('blur(' + p.blur + 'px)');
+  if (b !== 1) out.push('brightness(' + b.toFixed(2) + ')');
+  if (s !== 1) out.push('saturate(' + s.toFixed(2) + ')');
+  return out.join(' ') || 'none';
+}
+// Blurred this much (16 px or more, as it shows: a picture shown smaller is
+// blurred less on screen), a picture looks the same through the displays'
+// own blur of what is behind them (player.css, "like smoked glass") - which
+// costs the graphics card work at every frame the meter or a list moves.
+function photoSoft(p) {
+  return p.blur * (p.fit === 'tile' ? 1 : p.size / 100) >= 16;
 }
 function applyPhoto(t) {
   var app = ui.app;
@@ -687,6 +704,8 @@ function applyPhoto(t) {
     app.removeAttribute('data-photo');
     app.removeAttribute('data-photo-kind');
   }
+  // (the displays need not blur it again: see photoSoft)
+  if (on && photoSoft(p)) app.setAttribute('data-photo-soft', '1'); else app.removeAttribute('data-photo-soft');
   bgVideo(video ? rec.url : '');
 }
 
@@ -697,14 +716,14 @@ function applyPhoto(t) {
 var AR_VARS = ['--ar-pic', '--ar-x', '--ar-y', '--ar-k', '--ar-tint', '--ar-b', '--ar-fx'];
 function applyAreas(t) {
   if (!ui.app || !ui.ar) return;
-  var own = !!(t.user || t.live), glass = '';
+  var own = !!(t.user || t.live), glass = '', soft = false;
   Object.keys(ui.ar).forEach(function (k) {
     var layer = ui.ar[k], p = own ? areaPhoto(t, k) : null, rec = p ? USER.photos[p.key] : null, on, video, vals, sig;
     if (p && !rec) loadPhoto(p.key);
     on = !!(p && rec && rec.url);
     video = on && p.kind === 'video';
     vals = on ? [video ? 'none' : 'url("' + rec.url + '")', p.x + '%', p.y + '%', (p.size / 100).toFixed(2), p.tint + '%', p.blur + 'px', photoFilter(p)] : null;
-    if (on && k === 'top') glass = (1 - p.glass / 100).toFixed(2);
+    if (on && k === 'top') { glass = (1 - p.glass / 100).toFixed(2); soft = photoSoft(p); }
     sig = on ? [p.fit, p.kind, p.flip ? 1 : 0, rec.url].concat(vals).join('|') : '';
     if (layer.__mpSig === sig) return;
     layer.__mpSig = sig;
@@ -718,6 +737,13 @@ function applyAreas(t) {
   });
   if (ui.app.style.getPropertyValue('--mp-glass-top') !== glass) {
     if (glass) ui.app.style.setProperty('--mp-glass-top', glass); else ui.app.style.removeProperty('--mp-glass-top');
+  }
+  // the displays on the top need not blur its picture again either (see
+  // photoSoft) - as long as whatever shows around that picture, the one
+  // behind the whole player, is soft too
+  soft = soft && (!ui.app.hasAttribute('data-photo') || ui.app.hasAttribute('data-photo-soft'));
+  if (soft !== ui.app.hasAttribute('data-ar-top-soft')) {
+    if (soft) ui.app.setAttribute('data-ar-top-soft', '1'); else ui.app.removeAttribute('data-ar-top-soft');
   }
   bgvSync();
 }
@@ -1717,14 +1743,15 @@ function coverLook() {
   return t;
 }
 // Head for those colours: at once while the theme is not in use (or nobody is
-// looking), gliding over about a second while it is.
+// looking: the window out of sight, or Apple's pages in front), gliding over
+// about a second while it is.
 function coverAim() {
   var to = coverLook(), same = true, was = {};
   COLOURS.forEach(function (c) { was[c[0]] = COVER.t[c[0]]; if (was[c[0]] !== to[c[0]]) same = false; });
   if (to.photo) { COVER.t.photo = to.photo; USER.photos.cover = { url: COVER.big, blob: null, saved: true }; }
   else delete COVER.t.photo;
   coverSwatch(to);
-  if (S.theme !== 'cover' || USER.draft || !S.seen || same) {
+  if (S.theme !== 'cover' || USER.draft || !coverSeen() || same) {
     COLOURS.forEach(function (c) { COVER.t[c[0]] = to[c[0]]; });
     COVER.from = COVER.to = null;
     if (S.theme === 'cover' && !USER.draft) retheme();
@@ -1736,18 +1763,27 @@ function coverAim() {
   applyTheme();                                          // the picture behind changes now; the colours follow
   if (!COVER.raf) COVER.raf = nextFrame(coverStep);
 }
+// the glide is worth drawing: the player is in sight, and so is the deck
+function coverSeen() { return S.seen && deckShown() && !drawDoc().hidden; }
 function coverStep(now) {
   COVER.raf = 0;
   if (!COVER.to) return;
   if (!COVER.t0) COVER.t0 = now;
-  var k = S.seen ? Math.min(1, Math.max(0, (now - COVER.t0) / 900)) : 1, e = k * k * (3 - 2 * k), on = S.theme === 'cover' && !USER.draft;
+  var k = coverSeen() ? Math.min(1, Math.max(0, (now - COVER.t0) / 900)) : 1, e, on;
+  // about 30 steps a second are smooth enough for colours: every step
+  // restyles the whole page, and a 120 Hz screen would ask for four times
+  // as many (the glide takes as long all the same: it goes by the clock)
+  if (k < 1 && now - COVER.last < 30) { COVER.raf = nextFrame(coverStep); return; }
+  COVER.last = now;
+  e = k * k * (3 - 2 * k);
+  on = S.theme === 'cover' && !USER.draft;
   COLOURS.forEach(function (c) { COVER.t[c[0]] = k === 1 ? COVER.to[c[0]] : mixHex(COVER.to[c[0]], COVER.from[c[0]], e); });
   if (on) {
     applyTheme();
     vizColors();
     vzColors();
     kickViz();
-    if (k === 1 || ++COVER.n % 8 === 0) notifyHost();     // the title bar follows in a few steps
+    if (k === 1 || ++COVER.n % 4 === 0) notifyHost();     // the title bar follows in a few steps
   }
   if (k < 1) { COVER.raf = nextFrame(coverStep); return; }
   COVER.from = COVER.to = null;
@@ -2053,6 +2089,7 @@ function bindMusic(m) {
   on('playbackTimeDidChange', refreshTime);
   on('playbackTimeDidChange', clockSample);   // measure the precise clock at every tick, lyrics on screen or not
   on('playbackTimeDidChange', rcTick);        // and keep the note of where the music is (see "Coming back from a playback failure")
+  on('playbackTimeDidChange', lyKick);        // (paused, the music moved by hand: the lyrics follow it - see lyKick)
   on('playbackDurationDidChange', refreshTime);
   on('queueItemsDidChange', onQueue);
   on('queuePositionDidChange', function () { refreshItem(); });
@@ -2387,7 +2424,9 @@ function rcStart(note, back, what) {
     try { if (mk && mk.PlayerShuffleMode) m.shuffleMode = note.shuffle ? mk.PlayerShuffleMode.songs : mk.PlayerShuffleMode.off; } catch (e) {}
     refreshModes();
   }
+  var rec = S.recIds;                      // the same queue again: its recommended songs stay marked
   startQueue({ songs: note.ids, startWith: note.pos }, undefined, { id: note.id, cid: note.id });
+  S.recIds = rec;
   var tok = S.startTok, started = 0;
   S.starting.then(function () { started = performance.now(); });
   (function look() {
@@ -2562,8 +2601,9 @@ function refreshTime() {
   var text = idle ? '--:--' : (S.remaining && d ? '-' + clock(Math.max(0, d - t)) : clock(t));
   if (ui.time.textContent !== text) ui.time.textContent = text;
   if (S.dragSeek === null) setSlider(ui.seek, d ? t / d : 0);
-  ui.seek.setAttribute('data-disabled', idle || !d ? '1' : '0');
-  ui.seek.setAttribute('aria-valuetext', fmt(t) + ' of ' + fmt(d));
+  // (this runs several times a second: only what changed is written)
+  setAttr(ui.seek, 'data-disabled', idle || !d ? '1' : '0');
+  setAttr(ui.seek, 'aria-valuetext', fmt(t) + ' of ' + fmt(d));
   if (S.dragSeek === null) npSync();
 }
 
@@ -2692,35 +2732,81 @@ function setMarquee(text, force) {
 }
 
 // ------------------------------------------------------------------ queue ----
+// The queue on screen: what its rows were made from (sig: everything they
+// show, in one string), the rows by place in the queue, and the one marked as
+// playing. The player says "the queue changed" often, and going between the
+// full and the compact player asks for the queue again too, while a long
+// queue is thousands of rows: they are only made again when what they show
+// is not the same.
+var QV = { sig: null, rows: [], cur: null };
 function renderQueue() {
   if (!ui.app) return;
   var items = queueItems(), list = ui.list;
   if (!items.length) {
-    list.replaceChildren(h('div', { class: 'mpc-empty' },
-      h('div', { text: 'The queue is empty. Play a song, album or playlist from your library and it shows up here.' })));
+    if (QV.sig !== '') {
+      QV.sig = '';
+      QV.rows = [];
+      QV.cur = null;
+      list.replaceChildren(h('div', { class: 'mpc-empty' },
+        h('div', { text: 'The queue is empty. Play a song, album or playlist from your library and it shows up here.' })));
+    }
     ui.count.textContent = '';
     ui.total.textContent = '0曲';
     refreshChips();
     return;
   }
-  var keep = list.scrollTop, frag = document.createDocumentFragment(), total = 0, max = Math.min(items.length, 3000);
-  for (var i = 0; i < max; i++) {
-    var info = itemInfo(items[i]);
+  var total = 0, max = Math.min(items.length, 3000), infos = [], ids = [], recs = [], sig = [items.length], i, info;
+  for (i = 0; i < max; i++) {
+    info = infos[i] = itemInfo(items[i]);
+    ids[i] = rcItemId(items[i]);
+    recs[i] = isRecItem(items[i], info);
     total += info.dur;
-    frag.appendChild(h('div', { class: 'mpc-row', 'data-i': String(i), 'data-id': rcItemId(items[i]), role: 'option' },
-      h('span', { class: 'n', text: (i + 1) + '.' }),
-      h('span', { class: 't', text: (info.artist ? info.artist + ' - ' : '') + info.title }),
-      h('span', { class: 'd', text: info.dur ? fmt(info.dur) : '' })));
+    sig.push(ids[i], recs[i] ? 1 : 0, info.artist, info.title, info.dur);
   }
-  list.replaceChildren(frag);
-  ui.count.textContent = items.length + (items.length === 1 ? ' TRACK' : ' TRACKS');
-  ui.total.textContent = items.length + '曲 / ' + fmt(total);     // 曲 = songs
+  sig = sig.join('\u001f');
+  var made = sig !== QV.sig, keep = 0;
+  if (made) {
+    var frag = document.createDocumentFragment(), rows = [];
+    keep = list.scrollTop;
+    for (i = 0; i < max; i++) {
+      info = infos[i];
+      // a bar where songs from GET RECOMMENDATIONS start (not when the whole queue is theirs)
+      if (recs[i] && i > 0 && !recs[i - 1]) frag.appendChild(h('div', { class: 'mpc-sep', 'aria-hidden': 'true' },
+        h('span', { class: 'mpc-sep-t', text: 'RECOMMENDED' }), jp('おすすめ'), h('span', { class: 'mpc-sep-line' })));
+      frag.appendChild(rows[i] = h('div', { class: 'mpc-row', 'data-i': String(i), 'data-id': ids[i], role: 'option' },
+        h('span', { class: 'n', text: (i + 1) + '.' }),
+        h('span', { class: 't', text: (info.artist ? info.artist + ' - ' : '') + info.title }),
+        h('span', { class: 'd', text: info.dur ? fmt(info.dur) : '' })));
+    }
+    list.replaceChildren(frag);
+    QV.sig = sig;
+    QV.rows = rows;
+    QV.cur = null;
+  }
+  var count = items.length + (items.length === 1 ? ' TRACK' : ' TRACKS'), sum = items.length + '曲 / ' + fmt(total);     // 曲 = songs
+  if (ui.count.textContent !== count) ui.count.textContent = count;
+  if (ui.total.textContent !== sum) ui.total.textContent = sum;
   refreshChips();
   // a new queue, or a new song playing: show it; songs added or moved: stay
   // where the listener was looking
   var key = curKey();
   if (key !== S.queueKey) { S.queueKey = key; markCurrent(true); }
-  else { list.scrollTop = keep; markCurrent(false); }
+  else { if (made) list.scrollTop = keep; markCurrent(false); }
+}
+
+// Songs queued from the recommendations window, by their ids (catalog and
+// library), so the queue can show where they start. A new queue clears them.
+function recMark(s) {
+  if (!s) return;
+  if (!S.recIds) S.recIds = {};
+  if (s.id) S.recIds[String(s.id)] = 1;
+  if (s.cid) S.recIds[String(s.cid)] = 1;
+}
+function isRecItem(it, info) {
+  var r = S.recIds;
+  if (!r) return false;
+  info = info || itemInfo(it);
+  return !!(r[rcItemId(it)] || (info.id && r[info.id]) || (info.cid && r[info.cid]));
 }
 
 // which song is playing, and where in the queue
@@ -2731,11 +2817,11 @@ function curKey() {
 
 function markCurrent(scroll) {
   if (!ui.list) return;
-  var idx = curIndex(), rows = ui.list.children, old = ui.list.querySelector('.mpc-row[data-cur="1"]');
-  var row = idx >= 0 && rows[idx] && rows[idx].classList.contains('mpc-row') ? rows[idx] : null;
+  var idx = curIndex(), old = QV.cur, row = idx >= 0 ? QV.rows[idx] || null : null;
   if (old && old !== row) old.removeAttribute('data-cur');
+  QV.cur = row;
   if (row) {
-    row.setAttribute('data-cur', '1');
+    if (row !== old) row.setAttribute('data-cur', '1');
     if (scroll && deckShown() && S.showPl) {
       try { row.scrollIntoView({ block: 'nearest' }); } catch (e) {}
     }
@@ -2755,8 +2841,13 @@ function onListClick(e) {
 function setSlider(el, v) {
   v = clamp01(v || 0);
   el._v = v;
-  el.style.setProperty('--v', v.toFixed(4));
-  el.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+  var s = v.toFixed(4);
+  if (el.style.getPropertyValue('--v') !== s) el.style.setProperty('--v', s);
+  setAttr(el, 'aria-valuenow', String(Math.round(v * 100)));
+}
+// an attribute, written only when it is not that already
+function setAttr(el, name, value) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
 function makeSlider(label, onInput, onCommit) {
@@ -2764,12 +2855,16 @@ function makeSlider(label, onInput, onCommit) {
     class: 'mp-slider', role: 'slider', tabindex: '0', 'aria-label': label,
     'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0'
   }, h('div', { class: 'mp-slider-fill' }), h('div', { class: 'mp-slider-thumb mp-key' }));
-  var dragging = false;
+  var dragging = false, box = null, thumb = 28;
 
+  // where the slider is and how wide its knob: measured once as a drag starts,
+  // not at every move of the pointer (each time would mean measuring the page)
+  function measure() {
+    box = el.getBoundingClientRect();
+    thumb = parseFloat(getComputedStyle(el).getPropertyValue('--thumb')) || 28;
+  }
   function ratioAt(e) {
-    var r = el.getBoundingClientRect();
-    var thumb = parseFloat(getComputedStyle(el).getPropertyValue('--thumb')) || 28;
-    return clamp01((e.clientX - r.left - thumb / 2) / Math.max(1, r.width - thumb));
+    return clamp01((e.clientX - box.left - thumb / 2) / Math.max(1, box.width - thumb));
   }
   function disabled() { return el.getAttribute('data-disabled') === '1'; }
 
@@ -2777,6 +2872,7 @@ function makeSlider(label, onInput, onCommit) {
     if (e.button !== 0 || disabled()) return;
     dragging = true;
     try { el.setPointerCapture(e.pointerId); } catch (x) {}
+    measure();
     var v = ratioAt(e);
     setSlider(el, v);
     onInput(v);
@@ -3450,8 +3546,10 @@ function tempoFft(re, im) {
 
 // The tempo of a clip (mono, at TEMPO.rate). Resolves with {bpm, sure} -
 // sure: false when there is no steady beat to speak of - or null for a clip
-// that is too short or silent. Works in slices of about 20 ms, so the
-// displays keep moving meanwhile.
+// that is too short or silent. Works in slices of about 5 ms, in the page's
+// spare moments where it has them, so the displays keep moving meanwhile
+// (on a slow computer, or with three clips at once, a fixed number of steps
+// a slice could take long enough to make them stutter).
 function tempoAnalyse(x) {
   var N = TEMPO.N, hop = TEMPO.hop, nb = TEMPO.bands, rate = TEMPO.rate, i;
   var T = Math.floor((x.length - N) / hop) + 1;
@@ -3468,8 +3566,8 @@ function tempoAnalyse(x) {
   var prev = new Float32Array(nb), cur = new Float32Array(nb), on = new Float32Array(T), t = 0;
   return new Promise(function (done) {
     function slice() {
-      var stop = Math.min(T, t + 400), k, j, e, a, z, o, flux, sw;
-      for (; t < stop; t++) {
+      var stop = performance.now() + 5, k, j, e, a, z, o, flux, sw;
+      for (; t < T && performance.now() < stop; t++) {
         o = t * hop;
         for (i = 0; i < N; i++) re[rev[i]] = x[o + i] * g * win[i];
         im.fill(0);
@@ -3485,8 +3583,9 @@ function tempoAnalyse(x) {
         sw = prev; prev = cur; cur = sw;
         on[t] = flux;
       }
-      if (t < T) setTimeout(slice, 0);
-      else done(tempoFromOnsets(on, rate / hop));
+      if (t >= T) done(tempoFromOnsets(on, rate / hop));
+      else if (window.requestIdleCallback) window.requestIdleCallback(slice, { timeout: 100 });
+      else setTimeout(slice, 0);
     }
     slice();
   });
@@ -3703,93 +3802,135 @@ var EFFECTS = [
   ] },
 
   // The classic: lit segments per band, falling peak caps, a reflection below.
+  // Each segment is a small rounded lamp with a glow of its own; bars light
+  // whole segments, the top one fading in and out so that they still move
+  // smoothly. With nothing playing a faint wave runs along the bottom rows.
   { id: 'bars', name: 'Spectrum', jp: 'スペクトラム', src: [
     'vec3 fx(vec2 uv, vec2 p){',
     '  float n = floor(clamp(uRes.x / 15.0, 16.0, 72.0));',
-    '  float base = 0.26;',
+    '  float base = 0.26, up = step(base, uv.y);',
     '  float bar = floor(uv.x * n), fr = fract(uv.x * n);',
     '  float x = 0.02 + (bar + 0.5) / n * 0.94;',
     '  float v = spec(x), pk = peakAt(x);',
-    '  float gap = step(0.13, fr) * step(fr, 0.87);',
     '  float rows = floor(uRes.y * (0.94 - base) / 7.0);',
-    '  vec3 c = vec3(0.0);',
-    '  if (uv.y >= base) {',
-    '    float y = (uv.y - base) / (0.94 - base);',
-    '    float seg = step(0.24, fract(y * rows));',
-    '    float lit = step(y, v) * step(y, 1.0);',
-    '    vec3 ink = mix(uC1, uC2, smoothstep(0.45, 0.9, y));',
-    '    ink = mix(ink, vec3(1.0), smoothstep(0.84, 1.0, y) * 0.6);',
-    '    c += ink * lit * seg * gap;',
-    '    float unlit = (1.0 - lit) * seg * gap * step(y, 1.0);',
-    '    c += uC1 * 0.07 * unlit;',
-    '    c += ink * 0.30 * exp(-max(y - v, 0.0) * 18.0) * unlit * step(0.02, v);      // the lit part glows onto the segments above it',
-    '    float cap = step(abs(y - pk - 0.6 / rows), 0.55 / rows) * gap * step(0.03, pk);',
-    '    c += mix(uC2, vec3(1.0), 0.5) * cap;',
-    '    c += ink * 0.05 * smoothstep(v + 0.10, v - 0.05, y) * (1.0 - gap);            // and between the columns',
-    '  } else {',
-    '    float y = (base - uv.y) / base;',
-    '    float ym = y * 0.62;',
-    '    float seg = step(0.24, fract(ym * rows));',
-    '    float lit = step(ym, v);',
-    '    c += mix(uC1, uC2, smoothstep(0.45, 0.9, ym)) * lit * seg * gap * 0.32 * (1.0 - y) * (1.0 - y);',
-    '  }',
-    '  c += uC1 * 0.05 * exp(-abs(uv.y - base) * 9.0) * (0.5 + uBass);',
+    '  // how far up the bars this is (0..1); under the floor line the reflection',
+    '  // shows them again, foreshortened',
+    '  float Y = up > 0.5 ? (uv.y - base) / (0.94 - base) : (base - uv.y) / base * 0.62;',
+    '  float ry = (1.0 - up) * (base - uv.y) / base;                             // 0 at the floor line, 1 at the bottom',
+    '  vec2 cs = vec2(uRes.x / n, uRes.y * (0.94 - base) / rows * mix(0.617, 1.0, up));   // a segment, in pixels',
+    '  float row = floor(Y * rows), on = step(Y, 1.0);',
+    '  vec2 hb = vec2(0.37, 0.38) * cs;',
+    '  float rr = min(1.5, 0.45 * min(hb.x, hb.y)), aa = 0.7 + 2.5 * ry;          // (the reflection is a little blurred)',
+    '  float sd = length(max(abs(vec2(fr - 0.5, fract(Y * rows) - 0.62) * cs) - hb + rr, 0.0)) - rr;   // pixels to the edge of this segment',
+    '  float seg = smoothstep(aa, -aa, sd) * on;',
+    '  float lit = sat(v * rows - row);                                           // whole segments; the top one fades in and out',
+    '  lit = max(lit, hush() * 0.16 * sat((0.07 + 0.05 * sin(bar * 0.45 - uTime * 1.3)) * rows - row));   // nothing playing: a faint wave',
+    '  float hY = (row + 0.5) / rows;',
+    '  vec3 ink = mix(uC1 * 0.6, uC1, smoothstep(0.0, 0.4, hY));                 // brighter further up, then the lamp colour, then white-hot',
+    '  ink = mix(ink, uC2, smoothstep(0.4, 0.85, hY));',
+    '  ink = mix(ink, vec3(1.0), smoothstep(0.8, 1.0, hY) * 0.5);',
+    '  float xc = 0.02 + uv.x * 0.94, env = 0.0;',
+    '  for (int k = -3; k <= 3; k++) env += spec(xc + float(k) * 0.94 / n);',
+    '  env /= 7.0;                                                                 // the bars nearby, blurred: a haze of light behind them',
+    '  vec3 c = mix(uC1, uC2, 0.5) * 0.09 * smoothstep(env + 0.25, env - 0.1, Y) * (1.0 - 0.5 * Y) * on * (1.0 - seg * lit);',
+    '  c += uC1 * 0.06 * seg * (1.0 - lit);                                       // the unlit segments, faintly there',
+    '  c += ink * seg * lit * (0.72 + 0.26 * smoothstep(-0.5, -2.5, sd)) * (1.0 + 0.1 * uBeat);   // lit, hotter in the middle',
+    '  c += ink * lit * on * 0.14 * exp(-max(sd, 0.0) * 0.8);                     // each lit segment glows around itself',
+    '  c += ink * 0.06 * smoothstep(v + 0.06, v - 0.02, Y) * on * (1.0 - seg);    // and the bar as a whole, softly',
+    '  c += ink * 0.20 * exp(-max(Y - v, 0.0) * 16.0) * step(0.02, v) * (1.0 - lit) * on * (0.4 + 0.6 * seg);   // and onto the ones above',
+    '  vec2 cq = vec2((fr - 0.5) * cs.x, (Y - pk - 0.5 / rows) * rows * cs.y);      // the peak cap, just above the highest point of late',
+    '  float cd = length(max(abs(cq) - vec2(hb.x, 0.28 * cs.y) + rr, 0.0)) - rr, has = step(0.03, pk);',
+    '  c += (mix(uC2, vec3(1.0), 0.5) * smoothstep(aa, -aa, cd) + uC2 * 0.22 * exp(-max(cd, 0.0) * 0.6)) * has;',
+    '  c *= mix(1.0, 0.34 * (1.0 - ry) * (1.0 - ry), 1.0 - up);                     // the reflection: dimmer further down',
+    '  float fl = abs(uv.y - base);',
+    '  c += uC1 * (0.16 * exp(-fl * uRes.y * 0.6) + 0.05 * exp(-fl * 9.0)) * (0.5 + uBass);   // the floor line',
     '  return c;',
     '}'
   ] },
 
   // An oscilloscope: graticule, a glowing phosphor trace that is dimmer where it moves fast.
+  // The phosphor keeps a soft afterglow that spreads as it fades; with nothing
+  // playing the beam idles on a slow test wave instead of lying flat.
   { id: 'scope', name: 'Oscilloscope', jp: '波形', src: [
-    'float mono(float x){ return 0.33 * (wavL(x) + wavR(x)); }',
+    'float mono(float x){ return 0.33 * (wavL(x) + wavR(x)) + hush() * 0.05 * sin(x * 12.566 + uTime * 1.1) * (0.75 + 0.25 * sin(uTime * 0.31)); }',
     'vec3 fx(vec2 uv, vec2 p){',
     '  float asp = uRes.x / uRes.y, px = 2.0 / uRes.y;',
-    '  vec3 c = keep(prev(uv), 0.80);',
-    '  vec2 gd = abs(fract(vec2(uv.x * 10.0, uv.y * 8.0) + 0.5) - 0.5) * vec2(uRes.x / 10.0, uRes.y / 8.0);',
-    '  float grid = 1.0 - smoothstep(0.4, 1.3, min(gd.x, gd.y));',
+    '  vec2 o = 1.0 / uRes;',
+    '  vec3 c = prev(uv) * 0.5 + (prev(uv + vec2(o.x, 0.0)) + prev(uv - vec2(o.x, 0.0)) + prev(uv + vec2(0.0, o.y)) + prev(uv - vec2(0.0, o.y))) * 0.125;',
+    '  c = keep(c, 0.84);',
+    '  // the graticule: dotted lines every division, the middle ones solid with ticks',
+    '  vec2 dv = vec2(uRes.x / 10.0, uRes.y / 8.0);                              // a division, in pixels',
+    '  vec2 g = abs(fract(uv * vec2(10.0, 8.0) + 0.5) - 0.5) * dv;',
+    '  vec2 g10 = abs(fract(uv * vec2(100.0, 80.0) + 0.5) - 0.5) * dv * 0.1;',
+    '  vec2 g5 = abs(fract(uv * vec2(50.0, 40.0) + 0.5) - 0.5) * dv * 0.2;',
+    '  float grid = (1.0 - smoothstep(0.5, 1.4, g.x)) * (1.0 - smoothstep(0.6, 1.5, g10.y)) + (1.0 - smoothstep(0.5, 1.4, g.y)) * (1.0 - smoothstep(0.6, 1.5, g10.x));',
     '  vec2 ax = abs(uv - 0.5) * uRes;',
-    '  float axis = 1.0 - smoothstep(0.6, 1.6, min(ax.x, ax.y));',
-    '  vec2 tk = abs(fract(vec2(uv.x * 50.0, uv.y * 40.0) + 0.5) - 0.5) * vec2(uRes.x / 50.0, uRes.y / 40.0);',
-    '  float ticks = (1.0 - smoothstep(0.4, 1.2, tk.x)) * step(ax.y, 4.5) + (1.0 - smoothstep(0.4, 1.2, tk.y)) * step(ax.x, 4.5);',
-    '  c = max(c, uC1 * (0.09 * grid + 0.15 * axis + 0.15 * ticks));',
+    '  float axis = 1.0 - smoothstep(0.5, 1.4, min(ax.x, ax.y));',
+    '  float ticks = (1.0 - smoothstep(0.4, 1.2, g5.x)) * step(ax.y, 5.0) + (1.0 - smoothstep(0.4, 1.2, g5.y)) * step(ax.x, 5.0);',
+    '  vec3 face = uC1 * (0.010 + 0.016 * smoothstep(0.75, 0.0, length(uv - 0.5)));   // the screen, faintly lit',
+    '  c = max(c, face + uC1 * (0.20 * grid + 0.12 * axis + 0.22 * ticks));',
     '  // the trace: the true distance to the line through the samples nearest',
     '  // this point, so that it stays one unbroken line at any size',
-    '  float n = 512.0, at = floor(uv.x * n - 0.5), d = 9.0, s = 0.0;',
-    '  for (int k = -2; k <= 2; k++) {',
-    '    float xa = (at + float(k) + 0.5) / n, xb = xa + 1.0 / n;',
-    '    vec2 a = vec2((xa * 2.0 - 1.0) * asp, mono(xa)), ab = vec2((xb * 2.0 - 1.0) * asp, mono(xb)) - a, ap = p - a;',
+    '  float n = 512.0, at = floor(uv.x * n - 0.5) - 3.0, d = 9.0, s = 0.0;',
+    '  vec2 a = vec2(((at + 0.5) / n * 2.0 - 1.0) * asp, mono((at + 0.5) / n));',
+    '  for (int k = 0; k < 7; k++) {',
+    '    float xb = (at + float(k) + 1.5) / n;',
+    '    vec2 b = vec2((xb * 2.0 - 1.0) * asp, mono(xb)), ab = b - a, ap = p - a;',
     '    d = min(d, length(ap - ab * clamp(dot(ap, ab) / dot(ab, ab), 0.0, 1.0)));',
-    '    if (k == 0) s = ab.y / ab.x;',
+    '    if (k == 3) s = ab.y / ab.x;',
+    '    a = b;',
     '  }',
-    '  float w = px * 1.6;',
-    '  float beam = 1.0 / (1.0 + 0.3 * abs(s));',
-    '  c = max(c, mix(uC1, vec3(1.0), 0.5) * smoothstep(w, 0.0, d) * (0.6 + 0.4 * beam));',
-    '  c += uC1 * 0.11 * w / (d + w * 2.0) * (0.4 + 0.6 * beam);',
+    '  float beam = (0.55 + 0.45 / (1.0 + 0.3 * abs(s))) * (1.0 + 0.3 * uBeat);',
+    '  float core = exp(-d * d / (px * px * 1.4));',
+    '  c = max(c, mix(uC1, vec3(1.0), 0.6) * core * beam);',
+    '  c += uC1 * beam * (0.30 * core + 0.08 * exp(-d / (px * 4.0)) + 0.035 * px * 12.0 / (d + px * 12.0));   // and its glow',
     '  return c;',
     '}'
   ] },
 
   // A tunnel of lit panels: each ring shows the spectrum, and light runs down it.
+  // Every panel is a grid of small lamps: the louder its band, the more of
+  // them are on (the bass along the floor, the treble along the roof). On a
+  // beat a ring of light rushes out of the far end.
   { id: 'tunnel', name: 'Tunnel', jp: 'トンネル', src: [
     'vec3 fx(vec2 uv, vec2 p){',
-    '  vec2 q = p - 0.18 * vec2(sin(uTime * 0.31), cos(uTime * 0.23));',
+    '  float px = 2.0 / uRes.y, quiet = hush();',
+    '  vec2 o = 0.18 * vec2(sin(uTime * 0.31), cos(uTime * 0.23)), q = p - o;   // the far end wanders',
     '  float r = length(q) + 0.0001, a = atan(q.y, q.x);',
-    '  float z = 0.5 / r + uFlow * 0.5;',
+    '  float zr = 0.5 / r, z = zr + uFlow * 0.5;                                // how deep: from here, and from the start of the ride',
     '  float u = a / TAU + 0.5 + 0.05 * sin(z * 0.45 + uTime * 0.2);',
     '  float cu = u * 24.0, cz = z * 2.4;',
-    '  vec2 cell = vec2(floor(cu), floor(cz)), f = vec2(fract(cu), fract(cz));',
-    '  vec2 e2 = smoothstep(0.0, 0.10, f) * smoothstep(1.0, 0.90, f);',
-    '  float panel = e2.x * e2.y * (1.0 - 0.55 * length(f - 0.5));                 // brighter in the middle of each panel',
-    '  float band = abs(fract(cell.x / 12.0) * 2.0 - 1.0);',
+    '  vec2 cell = vec2(mod(floor(cu), 24.0), floor(cz)), f = fract(vec2(cu, cz));',
+    '  vec2 fw = vec2(3.82 / r, 1.2 / (r * r)) * px;                            // how much of a panel one pixel covers',
+    '  float m = mod(cell.x - 5.5, 24.0), band = min(m, 24.0 - m) / 12.0;      // the bass along the floor, the treble along the roof',
     '  float v = spec(0.03 + band * 0.85);',
-    '  float lit = smoothstep(0.26, 0.70, v * (0.8 + 0.5 * hash21(cell)));',
-    '  lit += (0.20 + 0.14 * hush()) * pow(0.5 + 0.5 * sin(cell.y * 0.55 - uTime * 2.4), 8.0);   // light running down the tunnel',
-    '  lit += 0.8 * uBeat * step(0.8, hash21(cell + 7.7));',
-    '  vec3 ink = pal(cell.y * 0.045 + band * 0.30 + uTime * 0.04);',
-    '  float fog = smoothstep(0.02, 0.45, r);',
-    '  vec3 c = ink * (0.09 + 1.0 * lit) * panel * fog;',
-    '  c += ink * 0.10 * (1.0 - e2.x * e2.y) * fog * (0.3 + uBeat);                // the frame between the panels',
-    '  c += pal(uTime * 0.05 + 0.3) * (0.10 + 0.25 * uBass + 0.55 * uBeat) * exp(-r * 5.5);    // the far end',
-    '  c += prev(toUv(p * 0.985)) * 0.38;',
+    '  vec2 id = vec2(cell.x, mod(cell.y, 97.0));                               // (counted round every 97 rings, so the numbers stay small)',
+    '  float lit = smoothstep(0.22, 0.72, v * (0.75 + 0.5 * hash21(id)));',
+    '  lit = max(lit, quiet * 0.32 * pow(0.5 + 0.5 * sin(cell.y * 0.45 + band * 4.0 - uTime * 0.7), 3.0));   // nothing playing: slow waves of light',
+    '  // the lamps of a panel (sizes in pixels); far off they melt into an even glow',
+    '  vec2 D = vec2(4.0, 6.0), dsz = 1.0 / (fw * D);',
+    '  vec2 dq = abs(fract(f * D) - 0.5) * dsz, hb = 0.32 * dsz;',
+    '  float rr = 0.45 * min(hb.x, hb.y), dd = length(max(dq - hb + rr, 0.0)) - rr;',
+    '  float fine = smoothstep(2.0, 5.0, min(dsz.x, dsz.y));',
+    '  float lamp = mix(0.38, smoothstep(0.8, -0.8, dd), fine);',
+    '  float th = hash21(id * D + floor(f * D) + 0.37);',
+    '  float on = mix(lit, smoothstep(th - 0.10, th + 0.06, lit), fine);',
+    '  vec2 ep = min(f, 1.0 - f) / fw;                                           // pixels to the edge of the panel',
+    '  float frame = mix(0.25, 1.0 - smoothstep(0.6, 1.8, min(ep.x, ep.y)), smoothstep(5.0, 14.0, min(1.0 / fw.x, 1.0 / fw.y)));',
+    '  float run = pow(0.5 + 0.5 * sin(z * 1.4 - uTime * 2.4), 12.0);           // light running down the tunnel',
+    '  float tb = -0.17 * log(max(uBeat, 0.001));                                // seconds since the beat',
+    '  float sk = (zr - 3.2 * exp(-tb * 4.5)) * 2.6, shock = uBeat * exp(-sk * sk);',
+    '  float light = run * (0.5 + 0.3 * quiet) + 1.4 * shock;',
+    '  vec3 ink = pal(cell.y * 0.03 + band * 0.45 + uTime * 0.03);',
+    '  ink = mix(ink * ink, ink, 0.55);                                          // deeper colours',
+    '  vec3 c = ink * 0.045 * (1.0 + 2.0 * light);                               // the dark glass of the panel',
+    '  c += ink * lamp * (0.05 + on * (0.85 + 0.35 * uBeat + 0.4 * light));',
+    '  c += lamp * on * on * fine * smoothstep(-0.5, -2.5, dd) * 0.25;          // white-hot middles',
+    '  c += mix(ink, vec3(1.0), 0.3) * frame * (0.10 + 0.9 * light);',
+    '  vec3 end = pal(uTime * 0.05 + 0.3);',
+    '  c = mix(end * (0.25 + 0.25 * uBass + 0.5 * uBeat) * (1.0 + 2.5 * exp(-r * 14.0)), c, smoothstep(0.0, 0.42, r));   // the far end swallows the panels in light',
+    '  c += end * (0.05 + 0.2 * uBass + 0.4 * uBeat) * exp(-r * 6.0);',
+    '  c += (prev(toUv(o + q * 0.985)) + prev(toUv(o + q * 0.955))) * 0.19;     // a glow that streams outwards',
     '  return c;',
     '}'
   ] },
@@ -3860,39 +4001,70 @@ var EFFECTS = [
   ] },
 
   // Fireflies over a meadow at night; each one glows with its own band.
+  // Three depths of them between the rows of grass (the nearest out of focus),
+  // blinking in slow pulses of their own; on a beat some flash together, as
+  // fireflies do. The grass catches their light.
   { id: 'hotaru', name: 'Fireflies', jp: '蛍', src: [
-    'float blades(vec2 p, float n, float hgt, float seed){',
+    'float blades(vec2 p, float n, float hgt, float base, float seed){',
     '  float gx = p.x * n, id = floor(gx), f = fract(gx) - 0.5;',
     '  float h = hgt * (0.4 + 0.6 * hash21(vec2(id, seed)));',
-    '  float y = (p.y + 1.0) / h;                                               // 0 on the ground, 1 at the tip',
+    '  float y = (p.y - base) / h;                                               // 0 on the ground, 1 at the tip',
     '  float lean = (hash21(vec2(id, seed + 3.0)) - 0.5) * 0.5 + 0.10 * sin(uTime * 0.8 + id * 0.7) * (0.5 + uBass);',
     '  float wd = 0.30 * (1.0 - y), aa = n * 1.5 / uRes.y;',
     '  return step(y, 1.0) * smoothstep(wd + aa, wd - aa, abs(f - lean * y * y));',
     '}',
-    'vec3 fx(vec2 uv, vec2 p){',
-    '  float asp = uRes.x / uRes.y;',
-    '  vec3 c = keep(prev(toUv(p * 0.997 + vec2(0.0, -0.001))), 0.87);',
-    '  vec3 night = mix(vec3(0.010, 0.036, 0.046), vec3(0.0, 0.008, 0.024), uv.y);',
-    '  night += vec3(0.03, 0.075, 0.05) * exp(-4.5 * uv.y) * (0.6 + uBass);           // mist over the ground',
-    '  vec2 sg = p * 22.0, sh = hash22(floor(sg) + uSeed);',
-    '  night += vec3(0.7, 0.8, 1.0) * 0.30 * step(0.9, sh.x) * smoothstep(0.08, 0.0, length(fract(sg) - 0.5 - (sh - 0.5) * 0.6)) * smoothstep(0.4, 0.85, uv.y);',
-    '  c = max(c, night);',
-    '  for (int i = 0; i < 36; i++) {',
-    '    float fi = float(i);',
-    '    vec2 h = hash22(vec2(fi * 1.37 + uSeed, fi * 7.77));',
-    '    float sp = 0.12 + 0.3 * h.x;',
-    '    vec2 pos = vec2(asp * 1.05 * sin(uTime * sp * 0.55 + h.y * TAU + fi), -0.12 + 0.80 * sin(uTime * sp * 0.4 + h.x * TAU * 2.0 + fi * 2.3));',
-    '    pos += 0.07 * vec2(sin(uTime * 1.3 + fi), cos(uTime * 1.1 + fi * 1.7));',
-    '    float band = spec(0.03 + h.y * 0.85);',
-    '    float blink = 0.30 + 0.70 * pow(0.5 + 0.5 * sin(uTime * (0.9 + h.x) + fi * 3.1), 2.0);',
-    '    float size = (0.014 + 0.03 * h.x) * (0.85 + 1.1 * band + 0.5 * uBeat);',
-    '    float d = length(p - pos);',
-    '    float g = size * size / (d * d + size * size * 0.2);',
-    '    vec3 ink = mix(vec3(0.72, 1.0, 0.32), vec3(1.0, 0.86, 0.3), h.y);',
-    '    c += mix(ink, uC1, 0.25 * h.x) * g * blink * 0.07 * (0.75 + 0.9 * band);',
+    '// One depth of fireflies. Each cell of a grid that drifts with the air holds',
+    '// at most one, wandering about its home, so only the four cells nearest a',
+    '// point can reach it. lo, hi: the heights they keep to; blur: 1 = out of focus.',
+    'vec3 flies(vec2 p, float scale, float lo, float hi, float dens, float blur, float seed){',
+    '  vec2 g = p * scale + vec2(mod(uTime * 0.06, 256.0) + seed, seed * 1.7);   // (counted round every 256 cells, which nothing shows)',
+    '  vec2 id0 = floor(g), o = step(0.5, g - id0) - 1.0;',
+    '  vec3 L = vec3(0.0);',
+    '  for (int j = 0; j < 2; j++) {',
+    '    for (int i = 0; i < 2; i++) {',
+    '      vec2 id = id0 + o + vec2(float(i), float(j));',
+    '      vec2 h = hash22(mod(id, 256.0) * 0.73 + seed);',
+    '      float y = (id.y + 0.5 - seed * 1.7) / scale;',
+    '      if (h.x > dens * smoothstep(lo - 0.3, lo, y) * smoothstep(hi + 0.3, hi, y)) continue;',
+    '      float t = uTime * (0.35 + 0.35 * h.y) + h.x * 40.0;',
+    '      vec2 at = id + 0.5 + 0.27 * vec2(sin(t * 1.1 + h.y * 9.0), sin(t * 0.8 + h.x * 7.0));',
+    '      vec2 was = id + 0.5 + 0.27 * vec2(sin(t * 1.1 + h.y * 9.0 - 0.3), sin(t * 0.8 + h.x * 7.0 - 0.22));   // a moment ago',
+    '      vec2 ab = at - was, ap = g - was;',
+    '      float k = clamp(dot(ap, ab) / (dot(ab, ab) + 0.00001), 0.0, 1.0);',
+    '      float d = length(g - at), dt = length(ap - ab * k);',
+    '      float band = spec(0.03 + h.y * 0.85);',
+    '      float ph = fract(uTime / (2.0 + 2.0 * h.x) + h.y * 7.0);                  // its own slow pulse',
+    '      float blink = 0.10 + 1.4 * smoothstep(0.0, 0.05, ph) * exp(-ph * 7.0) + 0.9 * uBeat * step(h.y, 0.4);',
+    '      float r0 = 0.035 * (0.8 + 0.9 * band), rb = 0.16 + 0.1 * band;',
+    '      float glow = mix(exp(-d * d / (r0 * r0)) + 0.35 * k * exp(-dt * dt / (r0 * r0 * 0.5)), smoothstep(rb, rb * 0.4, d) * 0.16, blur);',
+    '      glow += 0.4 * r0 * r0 * 9.0 / (d * d + r0 * r0 * 9.0) * (1.0 - smoothstep(0.25, 0.7, d));   // and its halo (gone before the next cells)',
+    '      vec3 ink = mix(vec3(0.72, 1.0, 0.32), vec3(1.0, 0.86, 0.3), h.y);',
+    '      L += mix(ink, uC1, 0.2 * h.x) * glow * blink * (0.75 + 0.7 * band);',
+    '    }',
     '  }',
-    '  c = mix(c, vec3(0.0, 0.026, 0.022), blades(p + vec2(0.31, 0.0), 44.0, 0.30, 1.0));   // grass: a far row and a near one',
-    '  c = mix(c, vec3(0.0, 0.006, 0.008), blades(p, 23.0, 0.46, 5.0));',
+    '  return L;',
+    '}',
+    'vec3 fx(vec2 uv, vec2 p){',
+    '  vec3 c = mix(vec3(0.024, 0.062, 0.07), vec3(0.003, 0.010, 0.030), smoothstep(-0.45, 0.9, p.y));   // the night sky',
+    '  vec2 sg = p * 22.0, sh = hash22(floor(sg) + uSeed);',
+    '  c += vec3(0.7, 0.8, 1.0) * 0.32 * step(0.9, sh.x) * smoothstep(0.09, 0.0, length(fract(sg) - 0.5 - (sh - 0.5) * 0.6)) * smoothstep(-0.2, 0.6, p.y) * (0.65 + 0.35 * sin(uTime * (1.0 + 3.0 * sh.y) + sh.x * 40.0));',
+    '  float hill = -0.28 + 0.07 * sin(p.x * 1.2 + 1.3) + 0.035 * sin(p.x * 3.1 + 0.4);',
+    '  c = mix(c, vec3(0.010, 0.026, 0.034), smoothstep(hill + 0.004, hill - 0.004, p.y));      // far hills',
+    '  float tx = p.x * 16.0, tr = floor(tx);',
+    '  float trees = -0.40 + 0.03 * sin(p.x * 2.3) + (0.05 + 0.08 * hash21(vec2(tr, 4.0))) * (1.0 - abs(fract(tx) - 0.5) * 2.0) * step(0.25, hash21(vec2(tr, 9.0)));',
+    '  c = mix(c, vec3(0.004, 0.012, 0.014), smoothstep(trees + 0.004, trees - 0.004, p.y));   // and a line of trees',
+    '  float my = (p.y + 0.46) / 0.16, mist = exp(-my * my) * (0.55 + 0.45 * vnoise(vec2(p.x * 1.6 - uTime * 0.06, p.y * 5.0 + uTime * 0.02)));',
+    '  vec3 lf = flies(p, 9.0, -0.55, -0.15, 0.55, 0.0, 1.0);                     // far',
+    '  vec3 lm = flies(p, 4.5, -0.80, 0.35, 0.35, 0.0, 7.0);                      // middle',
+    '  vec3 ln = flies(p, 2.2, -0.90, 0.60, 0.22, 1.0, 13.0);                     // near, out of focus',
+    '  vec3 lamp = lf + lm;',
+    '  c += (vec3(0.04, 0.09, 0.08) * (0.6 + 0.8 * uBass) + lamp * 0.3) * mist;   // mist over the meadow, lit from inside',
+    '  c += lf;',
+    '  c = mix(c, vec3(0.003, 0.016, 0.014) + lamp * 0.08, blades(p, 34.0, 0.12, -0.56, 1.0));   // grass: far, middle, near',
+    '  c += lm;',
+    '  c = mix(c, vec3(0.001, 0.008, 0.007) + lamp * 0.10, blades(p + vec2(0.31, 0.0), 17.0, 0.24, -0.80, 3.0));',
+    '  c = mix(c, vec3(0.0, 0.003, 0.004) + (lm + ln) * 0.05, blades(p, 8.0, 0.45, -1.04, 5.0));',
+    '  c += ln;',
     '  return c;',
     '}'
   ] },
@@ -4141,20 +4313,41 @@ var EFFECTS = [
 
   // A city at night across the water: each tower is a band of the spectrum,
   // windows flicker with the treble, roof lights jump on the beat.
+  // The water shows the last picture of the town upside down, rippled and drawn
+  // out into streaks, with the moon's path on it in glints.
   { id: 'city', name: 'Neon City', jp: '夜景', src: [
     'vec3 fx(vec2 uv, vec2 p){',
-    '  float asp = uRes.x / uRes.y, water = -0.45;',
-    '  vec2 q = p;',
-    '  float refl = 0.0;',
-    '  if (p.y < water) { q.y = 2.0 * water - p.y; q.x += (0.006 + 0.02 * (water - p.y)) * sin(p.y * 90.0 + uTime * 2.0); refl = 1.0; }',
-    '  float up = q.y - water;',
-    '  vec3 c = mix(vec3(0.07, 0.04, 0.16), vec3(0.0, 0.0, 0.035), smoothstep(0.0, 1.2, up));',
+    '  float asp = uRes.x / uRes.y, px = 2.0 / uRes.y, water = -0.45;',
+    '  vec2 mo = vec2(asp * 0.55, 0.62);                                           // the moon',
+    '  if (p.y < water) {',
+    '    float dy = water - p.y, sc = 1.0 + 5.0 * dy;',
+    '    float wy = dy * 140.0 / sc - mod(uTime * 0.6, 97.0), row = mod(floor(wy), 97.0);   // bands of little waves, wider nearer by',
+    '    float wav = (hash21(vec2(row, 3.3)) - 0.5) * 2.0 + 0.5 * sin(dy * 23.0 - uTime * 1.3 + p.x * 2.0);',
+    '    vec2 m = vec2(p.x + (0.002 + 0.03 * dy) * wav, water + dy + 0.004);',
+    '    vec3 r = prev(toUv(m)) * 0.22 + prev(toUv(m + vec2(0.0, 0.02))) * 0.2 + prev(toUv(m + vec2(0.0, 0.045))) * 0.18;',
+    '    r += prev(toUv(m + vec2(0.0, 0.075))) * 0.16 + prev(toUv(m + vec2(0.0, 0.11))) * 0.13 + prev(toUv(m + vec2(0.0, 0.15))) * 0.11;   // drawn out into streaks',
+    '    vec3 w = r * vec3(0.42, 0.48, 0.60) * (1.0 - 0.9 * dy) + vec3(0.003, 0.003, 0.010);',
+    '    vec2 gq = vec2(p.x * 90.0 / sc, wy), gi = mod(floor(gq), 97.0), gf = fract(gq) - 0.5;',
+    '    float glint = step(0.86, hash21(gi + mod(floor(uTime * 4.0 + hash21(gi * 0.37) * 4.0), 61.0))) * smoothstep(0.5, 0.15, length(gf * vec2(1.0, 2.2)));',
+    '    float gp = (p.x - mo.x) / (0.04 + 0.3 * dy);',
+    '    w += vec3(1.0, 0.95, 0.85) * glint * exp(-gp * gp);                       // the path of the moon on the water, in glints',
+    '    return w;',
+    '  }',
+    '  float up = p.y - water;',
+    '  vec3 c = mix(vec3(0.10, 0.045, 0.17), vec3(0.008, 0.008, 0.045), smoothstep(0.0, 1.1, up));',
     '  c += mix(uC2, vec3(1.0, 0.35, 0.7), 0.5) * 0.11 * exp(-up * 3.2) * (0.7 + 0.9 * uBass);      // the glow of the town on the sky',
-    '  vec2 sg = q * 26.0, sh = hash22(floor(sg) + uSeed);',
-    '  c += vec3(0.8, 0.86, 1.0) * step(0.88, sh.x) * smoothstep(0.09, 0.0, length(fract(sg) - 0.5 - (sh - 0.5) * 0.6)) * smoothstep(0.3, 0.9, up) * (0.4 + 0.3 * sin(uTime * 2.0 * sh.y + sh.x * 40.0));',
-    '  float md = length(q - vec2(asp * 0.55, 0.62));',
-    '  c += vec3(1.0, 0.95, 0.85) * (smoothstep(0.1, 0.095, md) * 0.9 + 0.03 / (md + 0.08));',
-    '  float fc = (q.x / asp * 0.5 + 0.5) * 47.0 + 3.0, fcol = floor(fc), ffr = fract(fc);       // the far side of town: lower, in haze',
+    '  float cl = smoothstep(0.48, 0.8, fbm(vec2(p.x * 1.1 + uTime * 0.012, p.y * 3.4) + uSeed));',
+    '  c += mix(vec3(0.16, 0.09, 0.22), uC2 * 0.25, 0.35) * cl * (0.25 + 0.75 * exp(-up * 1.8));   // clouds, lit from below by the town',
+    '  vec2 sg = p * 26.0, sh = hash22(floor(sg) + uSeed);',
+    '  c += vec3(0.8, 0.86, 1.0) * step(0.88, sh.x) * smoothstep(0.09, 0.0, length(fract(sg) - 0.5 - (sh - 0.5) * 0.6)) * smoothstep(0.3, 0.9, up) * (0.4 + 0.3 * sin(uTime * 2.0 * sh.y + sh.x * 40.0)) * (1.0 - cl);',
+    '  float md = length(p - mo);',
+    '  c += vec3(1.0, 0.95, 0.85) * 0.03 / (md + 0.08);',
+    '  if (md < 0.11) {                                                              // its face: darker seas, a dimmer rim',
+    '    vec2 mq = (p - mo) / 0.1;',
+    '    float face = (0.9 + 0.1 * vnoise(mq * 3.0 + 7.0) - 0.16 * smoothstep(0.5, 0.75, vnoise(mq * 1.4 + 2.0))) * (1.0 - 0.22 * dot(mq, mq));',
+    '    c = mix(c, vec3(1.0, 0.95, 0.85) * 0.95 * face, smoothstep(0.1, 0.096, md) * (1.0 - 0.6 * cl));',
+    '  }',
+    '  float fc = (p.x / asp * 0.5 + 0.5) * 47.0 + 3.0, fcol = floor(fc), ffr = fract(fc);       // the far side of town: lower, in haze',
     '  float ftop = 0.08 + 0.30 * hash21(vec2(fcol, 1.7)) * hash21(vec2(floor(fcol / 5.0), 4.4));',
     '  if (up < ftop && ffr > 0.07) {',
     '    c = mix(vec3(0.045, 0.035, 0.10), c, 0.25);',
@@ -4162,28 +4355,43 @@ var EFFECTS = [
     '    c += vec3(1.0, 0.82, 0.5) * 0.20 * step(0.80, hash21(floor(fw) + fcol * 7.0)) * step(0.3, fract(fw.x)) * step(0.4, fract(fw.y));',
     '  }',
     '  float n = 26.0;',
-    '  float cx = (q.x / asp * 0.5 + 0.5) * n;',
+    '  float cx = (p.x / asp * 0.5 + 0.5) * n;',
     '  float col = floor(cx), fr = fract(cx);',
     '  float v = spec(0.03 + (col / n) * 0.85);',
     '  float top = 0.12 + 0.35 * hash21(vec2(col, 3.7)) + 0.55 * v;',
     '  float lft = 0.08 + 0.12 * hash21(vec2(col, 9.1));',
     '  vec3 neon = pal(hash21(vec2(col, 5.5)) + uTime * 0.02);',
-    '  if (fr > lft && fr < 0.94 && up > 0.0) {',
-    '    if (up < top) {',
-    '      vec3 wall = mix(vec3(0.03, 0.03, 0.065), uC1 * 0.07, 0.5) * (1.0 + 0.9 * exp(-up * 5.0));',
-    '      vec2 wg = vec2((fr - lft) / (0.94 - lft) * 3.0, up * 28.0);',
-    '      vec2 wid = floor(wg), wf = fract(wg);',
-    '      float lit = step(0.52, hash21(wid + col * 13.0 + floor(uTime * (0.2 + 2.0 * uTreb) + hash21(wid))));',
-    '      float win = step(0.18, wf.x) * step(wf.x, 0.82) * step(0.3, wf.y) * step(wf.y, 0.8);',
-    '      vec3 lamp = mix(vec3(1.0, 0.78, 0.42), vec3(0.62, 0.86, 1.0), step(0.68, hash21(vec2(col, 2.2))));     // warm rooms, and some cold offices',
-    '      wall += mix(lamp, uC2, 0.2) * win * lit * (0.5 + 0.5 * v);',
-    '      wall += neon * smoothstep(0.014, 0.0, top - up) * (0.7 + uBeat);                       // the roof line',
-    '      c = wall;',
-    '    } else {',
-    '      c += neon * 0.22 * exp(-(up - top) * 30.0) * (0.5 + uBeat);                            // and its glow',
-    '    }',
+    '  float tw = (0.94 - lft) * uRes.x / n, ft = (fr - lft) / (0.94 - lft);        // the tower: its width in pixels, and 0..1 across it',
+    '  float hc = hash21(vec2(col, 7.7)), side = min(ft, 1.0 - ft) * tw;            // (pixels in from its sides)',
+    '  float roof = top - 0.05 * step(0.55, hc) * step(0.3, abs(ft - 0.5));        // some step in at the top',
+    '  float body = smoothstep(-0.5, 0.5, side) * smoothstep(0.5, -0.5, (up - roof) / px);',
+    '  if (body > 0.0) {',
+    '    float shade = step(ft, 0.22);                                               // the face away from the moon',
+    '    vec2 wg = vec2(shade > 0.5 ? ft / 0.22 : (ft - 0.22) / 0.26, up * 30.0), wid = floor(wg), wf = fract(wg);',
+    '    vec2 e = (abs(wf - vec2(0.5, 0.55)) - vec2(0.3, 0.24)) * vec2(tw * (shade > 0.5 ? 0.22 : 0.26), 1.0 / (30.0 * px));',
+    '    float pane = smoothstep(0.6, -0.6, max(e.x, e.y));                         // (e: pixels outside the window)',
+    '    float lit = step(0.52, hash21(wid + col * 13.0 + shade * 5.0 + mod(floor(uTime * 0.1 + hash21(wid) * 3.0), 61.0)));   // now and then a light goes on or off',
+    '    lit = abs(lit - step(1.0 - 0.2 * uTreb, hash21(wid * 1.7 + col * 5.0 + mod(floor(uTime * 5.0 + hash21(wid + col) * 5.0), 61.0))));   // and with the treble some flicker',
+    '    vec3 lamp = mix(vec3(1.0, 0.78, 0.42), vec3(0.62, 0.86, 1.0), step(0.68, hash21(vec2(col, 2.2))));     // warm rooms, and some cold offices',
+    '    vec3 wall = mix(vec3(0.03, 0.03, 0.065), uC1 * 0.07, 0.5) * (1.0 + 0.9 * exp(-up * 5.0)) * (1.0 - 0.45 * shade);',
+    '    wall += mix(lamp, uC2, 0.2) * lit * (0.55 + 0.45 * hash21(wid + col * 3.1)) * (pane + 0.1 * exp(-max(max(e.x, e.y), 0.0) * 0.7)) * (0.5 + 0.5 * v) * (1.0 - 0.4 * shade);',
+    '    wall += vec3(0.45, 0.5, 0.7) * 0.06 * smoothstep(1.5, 0.0, (1.0 - ft) * tw);   // the moonlit edge',
+    '    wall += neon * smoothstep(1.6, 0.0, (1.0 - ft) * tw) * step(0.72, hash21(vec2(col, 8.8))) * (0.35 + 0.5 * uMid + 0.4 * uBeat);   // a neon strip down some',
+    '    wall += neon * smoothstep(0.014, 0.0, roof - up) * (0.7 + uBeat);           // the roof line',
+    '    c = mix(c, wall, body);',
     '  }',
-    '  if (refl > 0.5) c *= vec3(0.36, 0.42, 0.52) * (0.8 + 0.2 * sin(p.y * 160.0 + uTime * 3.0));',
+    '  c += neon * 0.2 * exp(-(up - roof) * 40.0) * (0.5 + uBeat) * smoothstep(-0.5, 1.5, side) * step(roof, up);   // and its glow',
+    '  if (hc < 0.25) {                                                              // a mast, with a red light',
+    '    float ax = abs(ft - 0.5) * tw, ah = top + 0.07;',
+    '    c = mix(c, vec3(0.015, 0.015, 0.03), smoothstep(1.0, 0.4, ax) * step(roof, up) * step(up, ah));',
+    '    vec2 dd = vec2(ax * px, up - ah);',
+    '    float blink = 0.25 + 0.75 * smoothstep(0.6, 1.0, sin(uTime * 2.6 + hc * 40.0)) + uBeat;',
+    '    c += vec3(1.0, 0.16, 0.1) * blink * (0.9 * exp(-dot(dd, dd) / 0.000036) + 0.25 * exp(-length(dd) * 90.0));',
+    '  }',
+    '  float lx = fract(p.x * 12.0 + 0.3) - 0.5;                                    // the embankment, and its lamps',
+    '  vec2 ld = vec2(lx / 12.0, up - 0.014);',
+    '  c = mix(c, vec3(0.012, 0.01, 0.025), smoothstep(0.010, 0.007, up));',
+    '  c += vec3(1.0, 0.8, 0.5) * (0.8 * exp(-dot(ld, ld) / 0.000012) + 0.12 * exp(-length(ld) * 70.0)) + vec3(1.0, 0.6, 0.5) * 0.04 * exp(-up * 25.0);',
     '  return c;',
     '}'
   ] }
@@ -4728,13 +4936,22 @@ var LY = {
   state: 'idle',        // idle | empty (nothing playing) | loading | ready | none | error
   data: null,           // {lines, synced, hasRo, hasTr, writers, lang}
   cache: {}, cached: [],
-  token: 0, rows: [], active: -1, raf: 0, last: 0, userAt: -1e9
+  token: 0, rows: [], active: -1, raf: 0, last: 0, userAt: -1e9,
+  drawn: null, at: -1   // the lyrics last followed, and the place in the song they were drawn for
 };
 
 function lyVisible() { return !!ui.lyPanel && S.showLyr && deckShown(); }
+// The lyrics follow the song while it plays. Paused, a single look does: one
+// more only when the lines are new or the music was moved (a seek) - this is
+// asked every second (the safety net) and at every move of the music.
 function lyKick() {
-  if (!LY.raf && lyVisible() && S.seen && LY.data && LY.data.synced && !drawDoc().hidden) LY.raf = nextFrame(lyFrame);
+  if (LY.raf || !lyVisible() || !S.seen || !LY.data || !LY.data.synced || drawDoc().hidden) return;
+  if (S.state !== 'play' && LY.drawn === LY.data && LY.at === lyTime()) return;
+  LY.raf = nextFrame(lyFrame);
 }
+// the place in the song the lyrics are drawn for
+// (LY.testTime: a made-up position, so the following can be checked without playing)
+function lyTime() { return (typeof LY.testTime === 'number' ? LY.testTime : songTime()) + 0.06; }
 
 function ttTime(s) {                    // "5.932", "1:21.726", "1:02:03.5" -> seconds
   if (!s) return -1;
@@ -4893,6 +5110,7 @@ function lyShow(data) {
   LY.state = 'ready';
   LY.active = -1;
   LY.rows = [];
+  LY.drawn = null;                    // (new lines: none of them lit yet, also while paused)
   var frag = document.createDocumentFragment();
   data.lines.forEach(function (ln, i) {
     var t = h('div', { class: 'mpl-t' }), words = null;
@@ -4939,12 +5157,16 @@ function lySyncKeys() {
 function lyFrame(now) {
   LY.raf = 0;
   if (!lyVisible() || !S.seen || !LY.data || !LY.data.synced || drawDoc().hidden) return;
-  LY.raf = nextFrame(lyFrame);
-  if (now - LY.last < 30) return;
+  // (about 33 looks a second while the music plays; paused, this one: see lyKick)
+  if (S.state === 'play') {
+    LY.raf = nextFrame(lyFrame);
+    if (now - LY.last < 30) return;
+  }
   LY.last = now;
   clockSample();
-  // (LY.testTime: a made-up position, so the following can be checked without playing)
-  var L = LY.data.lines, t = (typeof LY.testTime === 'number' ? LY.testTime : songTime()) + 0.06, i = LY.active, lo, hi, mid;
+  var L = LY.data.lines, t = lyTime(), i = LY.active, lo, hi, mid;
+  LY.drawn = LY.data;
+  LY.at = t;
   if (i < 0 || i >= L.length || t < L[i].b || (i + 1 < L.length && t >= L[i + 1].b)) {
     lo = 0; hi = L.length - 1; i = -1;
     while (lo <= hi) { mid = (lo + hi) >> 1; if (L[mid].b <= t) { i = mid; lo = mid + 1; } else hi = mid - 1; }
@@ -5014,6 +5236,7 @@ var DB = {
   songsState: 'idle',   // idle | loading | done
   tracks: {},           // 'playlist:<id>' / 'album:<id>' -> songs
   artistAlbums: {},     // artist id -> albums
+  kept: {},             // 'c.songs' / 'c.albums' / 'c.artists' -> the list as the saved copy holds it (keepList)
   busy: {}
 };
 
@@ -5038,20 +5261,56 @@ function packTile(x) {      // albums and playlists, library or catalog
 }
 function packArtist(x) { return { id: x.id, n: (x.attributes && x.attributes.name) || 'Unknown' }; }
 
-// Every page of a list, 100 at a time. onChunk is called as pages arrive.
+// Every page of a list from Apple's API (100 to a page). Each answer takes a
+// second or so, so once the first page has said how many there are in all
+// (meta.total), the rest are asked for four at a time instead of one after
+// another: a library of 1700 songs comes in about four times sooner. Without
+// a total, page after page. onChunk gets the list so far, always in order.
+var FETCH_LANES = 4;
 function fetchAll(path, params, pack, onChunk) {
-  var out = [];
-  function page(offset) {
+  function ask(offset) {
     var p = { limit: 100, offset: offset }, k;
     for (k in (params || {})) p[k] = params[k];
-    return api(path, p).then(function (d) {
+    return api(path, p);
+  }
+  function serial(out, offset) {
+    return ask(offset).then(function (d) {
       var arr = (d.data || []).map(pack);
       out = out.concat(arr);
       if (onChunk) onChunk(out);
-      return (d.next && arr.length) ? page(offset + arr.length) : out;
+      return (d.next && arr.length) ? serial(out, offset + arr.length) : out;
     });
   }
-  return page(0);
+  return ask(0).then(function (d) {
+    var first = (d.data || []).map(pack), total = +(d.meta && d.meta.total) || 0;
+    if (onChunk) onChunk(first);
+    if (!d.next || !first.length) return first;
+    if (!(total > first.length)) return serial(first, first.length);
+    var offs = [], parts = [], shown = 0, at = 0, more = null, dead = false, o, l;
+    for (o = first.length; o < total; o += 100) offs.push(o);
+    function show() {                        // hand on what has come in, in order
+      var n = shown;
+      while (shown < offs.length && parts[shown]) shown++;
+      if (shown > n && onChunk) onChunk(first.concat.apply(first, parts.slice(0, shown)));
+    }
+    function lane() {                        // once one page fails the others stop
+      if (dead || at >= offs.length) return null;
+      var i = at++;
+      return ask(offs[i]).then(function (d2) {
+        if (dead) return null;
+        parts[i] = (d2.data || []).map(pack);
+        if (i === offs.length - 1 && d2.next && parts[i].length) more = offs[i] + parts[i].length;
+        show();
+        return lane();
+      }, function (e) { dead = true; throw e; });
+    }
+    var lanes = [];
+    for (l = 0; l < Math.min(FETCH_LANES, offs.length); l++) lanes.push(lane());
+    return Promise.all(lanes).then(function () {
+      var out = first.concat.apply(first, parts);
+      return more ? serial(out, more) : out;         // (it grew while being read)
+    });
+  });
 }
 
 // Run a loader once at a time per key.
@@ -5085,16 +5344,36 @@ function loadRecent() {
 function loadAlbums(onChunk) {
   return once('albums', function () {
     return fetchAll('/v1/me/library/albums', {}, packTile, DB.albums ? null : onChunk).then(function (list) {
-      DB.albums = list; store.set('c.albums', list); return list;
+      DB.albums = list; keepList('c.albums', list); return list;
     });
   });
 }
 function loadArtists(onChunk) {
   return once('artists', function () {
     return fetchAll('/v1/me/library/artists', {}, packArtist, DB.artists ? null : onChunk).then(function (list) {
-      DB.artists = list; store.set('c.artists', list); return list;
+      DB.artists = list; keepList('c.artists', list); return list;
     });
   });
+}
+// A big list saved for the next start - unless the saved copy holds the very
+// same already (DB.kept: each list as it was last saved, or read back), field
+// for field: writing a long list out holds the page up for a moment, and
+// most refreshes bring back the same library.
+function keepList(key, list) {
+  if (sameList(list, DB.kept[key])) return;
+  DB.kept[key] = store.set(key, list) ? list : null;
+}
+function sameList(a, b) {
+  var i, k, x, y;
+  if (!a || !b || a.length !== b.length) return false;
+  for (i = 0; i < a.length; i++) {
+    x = a[i]; y = b[i];
+    if (x === y) continue;
+    if (!x || !y) return false;
+    for (k in x) if (x[k] !== y[k]) return false;
+    for (k in y) if (!(k in x)) return false;
+  }
+  return true;
 }
 
 // All songs: the first page tells how many there are, the rest are fetched
@@ -5133,31 +5412,42 @@ function loadSongs(onProgress) {
   }).catch(function () { DB.songsState = 'idle'; if (onProgress) onProgress(); });
 }
 
-// Songs are saved as plain arrays to keep the copy small.
+// Songs are saved as plain arrays to keep the copy small - and, as with
+// keepList, only when they are not the very songs saved already (the fields
+// that are saved, compared one by one).
 function saveSongs() {
-  var rows = [];
-  for (var i = 0; i < DB.songs.length; i++) {
-    var s = DB.songs[i];
+  var rows = [], was = DB.kept['c.songs'], same = !!was && was.length === DB.songs.length, i, s, w;
+  for (i = 0; i < DB.songs.length; i++) {
+    s = DB.songs[i];
     if (!s) return;
+    w = same ? was[i] : null;
+    if (same && !(w && w.id === s.id && w.cid === s.cid && w.n === s.n && w.a === s.a && w.al === s.al &&
+                  w.d === s.d && w.art === s.art && w.tn === s.tn)) same = false;
+  }
+  if (same) return;
+  for (i = 0; i < DB.songs.length; i++) {
+    s = DB.songs[i];
     rows.push([s.id, s.cid, s.n, s.a, s.al, s.d, s.art, s.tn]);
   }
-  if (!store.set('c.songs', rows)) store.del('c.songs');   // too big for local storage: go without
+  if (store.set('c.songs', rows)) DB.kept['c.songs'] = DB.songs;
+  else { DB.kept['c.songs'] = null; store.del('c.songs'); }   // too big for local storage: go without
 }
 function readCache() {
   DB.playlists = store.get('c.playlists', null);
   DB.recent = store.get('c.recent', null);
-  DB.albums = store.get('c.albums', null);
-  DB.artists = store.get('c.artists', null);
+  DB.albums = DB.kept['c.albums'] = store.get('c.albums', null);
+  DB.artists = DB.kept['c.artists'] = store.get('c.artists', null);
   var rows = store.get('c.songs', null);
   if (rows && rows.length) {
     DB.songs = rows.map(function (r) { return { id: r[0], cid: r[1], n: r[2], a: r[3], al: r[4], d: r[5], art: r[6], tn: r[7] }; });
     DB.songsTotal = DB.songs.length;
+    DB.kept['c.songs'] = DB.songs;
   }
 }
 function dropCache() {
   ['c.playlists', 'c.recent', 'c.albums', 'c.artists', 'c.songs'].forEach(store.del);
   DB.playlists = DB.recent = DB.albums = DB.artists = null;
-  DB.songs = []; DB.songsTotal = -1; DB.songsState = 'idle'; DB.tracks = {}; DB.artistAlbums = {};
+  DB.songs = []; DB.songsTotal = -1; DB.songsState = 'idle'; DB.tracks = {}; DB.artistAlbums = {}; DB.kept = {};
 }
 
 function isLibId(kind, id) { return kind === 'playlist' ? /^p\./.test(id) : /^l\./.test(id); }
@@ -5167,13 +5457,35 @@ function tracksPath(kind, id) {
   var lib = isLibId(kind, id), coll = kind === 'playlist' ? 'playlists' : 'albums';
   return (lib ? '/v1/me/library/' : '/v1/catalog/' + sf + '/') + coll + '/' + id + '/tracks';
 }
-function loadTracks(kind, id, onChunk) {
+// The songs of an album or playlist. One load per list at a time; whoever
+// asks while it is under way (a page opened while the pointer's rest on it
+// already started the load: prefetchTracks) gets its pieces as they come.
+// fresh: ask Apple even when there is a copy - which stays in DB.tracks, and
+// in use, until the new one is in.
+var TRK = {};
+function loadTracks(kind, id, onChunk, fresh) {
+  var key = kind + ':' + id, run = TRK[key];
+  if (DB.tracks[key] && !fresh) return Promise.resolve(DB.tracks[key]);
+  if (!run) {
+    run = TRK[key] = { part: null, subs: [] };
+    run.p = fetchAll(tracksPath(kind, id), {}, packSong, function (part) {
+      run.part = part;
+      for (var i = 0; i < run.subs.length; i++) run.subs[i](part);
+    }).then(function (list) { DB.tracks[key] = list; delete TRK[key]; return list; },
+      function (e) { delete TRK[key]; throw e; });
+  }
+  if (onChunk) {
+    run.subs.push(onChunk);
+    if (run.part) onChunk(run.part);
+  }
+  return run.p;
+}
+// The pointer resting on a playlist for a moment: start loading its songs,
+// so that most of the wait is over by the time it is clicked.
+function prefetchTracks(kind, id) {
   var key = kind + ':' + id;
-  if (DB.tracks[key]) return Promise.resolve(DB.tracks[key]);
-  return once('t:' + key, function () {
-    return fetchAll(tracksPath(kind, id), {}, packSong, onChunk)
-      .then(function (list) { DB.tracks[key] = list; return list; });
-  });
+  if (!id || DB.tracks[key] || TRK[key] || !authorized()) return;
+  loadTracks(kind, id).then(null, function () {});
 }
 
 // ============================================================================
@@ -5221,7 +5533,8 @@ VList.prototype.setCount = function (n) {
   this.update(true);
 };
 VList.prototype.update = function (rebind) {
-  var top = this.el.scrollTop, view = this.el.clientHeight || 700;
+  // (the rows start below the list's top padding: the big header's room)
+  var top = Math.max(0, this.el.scrollTop - this.space.offsetTop), view = this.el.clientHeight || 700;
   var first = Math.max(0, Math.floor(top / ROW_H) - 8);
   var last = Math.min(this.count - 1, Math.ceil((top + view) / ROW_H) + 8);
   var k, i, el;
@@ -5245,7 +5558,7 @@ VList.prototype.update = function (rebind) {
   }
 };
 VList.prototype.reveal = function (i) {
-  var top = i * ROW_H, view = this.el.clientHeight || 700;
+  var top = this.space.offsetTop + i * ROW_H, view = this.el.clientHeight || 700;
   if (top < this.el.scrollTop) this.el.scrollTop = top;
   else if (top + ROW_H > this.el.scrollTop + view) this.el.scrollTop = top + ROW_H - view;
 };
@@ -5267,6 +5580,7 @@ var B = {
   shuffle: null,
   secs: {},       // search results: section name -> {items, play}
   tiles: null,    // items behind the tiles on screen
+  grid: null,     // ...and the element holding those tiles
   searchTimer: 0
 };
 
@@ -5299,26 +5613,72 @@ function goBack() {
 function clearBody(kind) {
   closeMenu();
   if (B.vlist) { B.vlist.destroy(); B.vlist = null; }
-  B.items = null; B.play = null; B.shuffle = null; B.sel = -1; B.secs = {}; B.tiles = null;
+  B.items = null; B.play = null; B.shuffle = null; B.sel = -1; B.secs = {}; B.tiles = null; B.grid = null;
   ui.browser.setAttribute('data-kind', kind);
   ui.bBody.className = 'mpb-body';
   ui.bBody.replaceChildren();
   ui.bBody.scrollTop = 0;
+  ui.browser.removeAttribute('data-fold');
 }
 
 // head: {title, jp, meta, art, canPlay}
+// o.kind ('PLAYLIST', 'ALBUM') with o.art: an album's or a playlist's own
+// page, which gets the big header (data-hero): a large cover, its colours
+// glowing behind, the keys under the name. heroFold folds it to the small
+// bar while the list is scrolled down.
+var HERO_PX = 168;
 function setHead(o) {
+  var hero = !!(o.kind && o.art), url = o.art ? artUrl(o.art, hero ? HERO_PX : 56) : '';
   ui.bBack.hidden = !B.hist.length;
   ui.bTitle.textContent = o.title || '';
   ui.bTitleJp.textContent = o.jp || '';
+  ui.bKindEn.textContent = o.kind || '';
+  ui.bKindJp.textContent = o.kind ? o.jp || '' : '';
   ui.bMeta.textContent = o.meta || '';
-  if (o.art) { ui.bArt.setAttribute('src', artUrl(o.art, 56)); ui.bArt.hidden = false; }
+  if (url) { ui.bArt.setAttribute('src', url); ui.bArt.hidden = false; }
   else { ui.bArt.hidden = true; ui.bArt.removeAttribute('src'); }
+  B.heroWant = hero;
+  if (hero) ui.bHead.style.setProperty('--mpb-glow', 'url("' + url.replace(/["\\\s]/g, '') + '")');
+  else ui.bHead.style.removeProperty('--mpb-glow');
+  syncHero();
   ui.bPlay.disabled = ui.bShuffle.disabled = !o.canPlay;
   ui.bActions.style.display = o.hideActions ? 'none' : '';
   syncAddKey();
 }
 function setMeta(text) { ui.bMeta.textContent = text; }
+
+// The big header, where there is room for it with a few songs under it; a
+// short display (a small window) keeps the small bar.
+var HERO_MIN_H = 380;
+function syncHero() {
+  var b = ui.browser, on = !!B.heroWant && b.clientHeight >= HERO_MIN_H;
+  if (on === (b.getAttribute('data-hero') === '1')) return;
+  if (on) b.setAttribute('data-hero', '1');
+  else { b.removeAttribute('data-hero'); b.removeAttribute('data-fold'); }
+  heroDist.v = null;
+}
+
+// The big header folds in step with the scroll (player.css, "the fold");
+// once it has folded all the way, the name keeps to one line (data-fold).
+function heroFold() {
+  var b = ui.browser;
+  if (!b) return;
+  var want = b.getAttribute('data-hero') === '1' && ui.bBody.scrollTop >= heroDist() - 1;
+  if (want === (b.getAttribute('data-fold') === '1')) return;
+  if (want) b.setAttribute('data-fold', '1'); else b.removeAttribute('data-fold');
+}
+// how far the list scrolls while the header folds: the list's top padding
+// (asked again after setHead or a change of size)
+function heroDist() {
+  if (heroDist.v == null) heroDist.v = parseFloat(getComputedStyle(ui.bBody).paddingTop) || 0;
+  return heroDist.v;
+}
+// wheel turns over the header scroll the list (and so fold the header)
+function heroWheel(e) {
+  if (ui.browser.getAttribute('data-hero') !== '1' || e.ctrlKey || !e.deltaY) return;
+  ui.bBody.scrollTop += e.deltaY * (e.deltaMode === 1 ? ROW_H : e.deltaMode === 2 ? ui.bBody.clientHeight : 1);
+  e.preventDefault();
+}
 
 function showMsg(big, small, key) {
   clearBody('msg');
@@ -5437,9 +5797,32 @@ function makeTile(t, i, sec) {
 function showTiles(items) {
   clearBody('tiles');
   B.tiles = items;
-  var grid = h('div', { class: 'mpg' });
+  var grid = B.grid = h('div', { class: 'mpg' });
   for (var i = 0; i < items.length; i++) grid.appendChild(makeTile(items[i], i));
   ui.bBody.appendChild(grid);
+}
+// The tiles on screen brought up to date with a fresh copy of their list.
+// Only what differs is made again: the same list changes nothing, pages of
+// it still coming in are added at the end, and a list that did change keeps
+// its tiles up to the first difference - and stays where it was scrolled to
+// (not back at the top, a few seconds after the page was opened).
+function updateTiles(items) {
+  var was = B.tiles, grid = B.grid, n = 0, cut, top = 0, frag, i;
+  if (!was || !grid) { showTiles(items); return; }
+  while (n < was.length && n < items.length && sameTile(was[n], items[n])) n++;
+  B.tiles = items;
+  if (n === was.length && n === items.length) return;
+  cut = n < was.length;
+  if (cut) top = ui.bBody.scrollTop;
+  while (grid.children.length > n) grid.lastChild.remove();
+  frag = document.createDocumentFragment();
+  for (i = n; i < items.length; i++) frag.appendChild(makeTile(items[i], i));
+  grid.appendChild(frag);
+  if (cut) ui.bBody.scrollTop = top;
+}
+// (what a tile shows: the same in both, it need not be made again)
+function sameTile(a, b) {
+  return a === b || (!!a && !!b && a.id === b.id && a.kind === b.kind && a.n === b.n && a.a === b.a && a.art === b.art);
 }
 function openTile(t) {
   if (!t) return;
@@ -5465,6 +5848,7 @@ function startQueue(opts, shuffle, want) {
   // Starts run one after another (two at once trip the player up); when
   // several are waiting, only the newest is carried out.
   var tok = ++S.startTok;
+  S.recIds = {};                           // a new queue: no recommended songs in it yet
   rcWant();
   function done() { if (tok === S.startTok) S.startDone = tok; }
   S.starting = S.starting.then(function () {
@@ -6011,9 +6395,9 @@ function viewRecent(tok) {
   setHead({ title: 'Recently Added', jp: '最近追加', meta: DB.recent ? DB.recent.length + ' items' : 'loading...', hideActions: true });
   if (DB.recent) showTiles(DB.recent); else showMsg('LOADING', '読込中');
   loadRecent().then(function (list) {
-    if (tok !== B.token) return;
+    if (tok !== B.token) return;             // (gone to another page meanwhile)
     setMeta(list.length + ' items');
-    showTiles(list);
+    updateTiles(list);
   }).catch(function (e) { if (tok === B.token && !DB.recent) showMsg('COULD NOT LOAD', errText(e)); });
 }
 
@@ -6035,10 +6419,13 @@ function viewSongs(tok) {
 }
 
 function viewAlbums(tok) {
+  var first = true;
   function draw(list, done) {
-    if (tok !== B.token) return;
+    if (tok !== B.token) return;             // (gone to another page meanwhile)
     setHead({ title: 'Albums', jp: 'アルバム', meta: list.length + ' albums' + (done ? '' : '  (loading)'), hideActions: true });
-    showTiles(list);
+    // the page starts at the top; what comes after (more pages, the fresh
+    // copy) only brings those tiles up to date
+    if (first) { first = false; showTiles(list); } else updateTiles(list);
   }
   if (DB.albums) draw(DB.albums, true); else { setHead({ title: 'Albums', jp: 'アルバム', meta: 'loading...', hideActions: true }); showMsg('LOADING', '読込中'); }
   loadAlbums(function (part) { draw(part, false); })
@@ -6099,7 +6486,7 @@ function viewCollection(v, tok) {
   }
   function draw(list, done) {
     if (tok !== B.token) return;
-    setHead({ title: v.name, jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art || '', canPlay: list.length > 0,
+    setHead({ title: v.name, kind: isPl ? 'PLAYLIST' : 'ALBUM', jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art || '', canPlay: list.length > 0,
               meta: (v.artist ? v.artist + '  ·  ' : '') + songsMeta(list.length, list) + (done ? '' : '  (loading)') });
     if (done && !list.length) { showMsg('EMPTY', isPl ? 'This playlist has no songs yet.' : 'No songs found.'); return; }
     var q = {}; q[opt] = v.id;
@@ -6115,16 +6502,17 @@ function viewCollection(v, tok) {
     draw(have, true);
     // the copy is from earlier this session: the playlist may have changed
     // since (here, or on another device). Ask again and redraw if it did.
+    // The copy stays meanwhile, so the page opened again before the answer
+    // is in shows it too (not LOADING).
     if (!fromApple) {
-      delete DB.tracks[v.kind + ':' + v.id];
-      loadTracks(v.kind, v.id).then(function (list) {
+      loadTracks(v.kind, v.id, null, true).then(function (list) {
         var same = list.length === have.length && list.every(function (s, k) { return s && have[k] && s.id === have[k].id; });
         if (!same && tok === B.token) draw(list, true);
-      }, function () { if (!DB.tracks[v.kind + ':' + v.id]) DB.tracks[v.kind + ':' + v.id] = have; });
+      }, function () {});
     }
     return;
   }
-  setHead({ title: v.name, jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art, meta: 'loading...' });
+  setHead({ title: v.name, kind: isPl ? 'PLAYLIST' : 'ALBUM', jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art, meta: 'loading...' });
   showMsg('LOADING', '読込中');
   loadTracks(v.kind, v.id, function (part) { draw(part, false); })
     .then(function (list) { draw(list, true); })
@@ -7073,8 +7461,9 @@ function sgSyncKeys() {
 function sgPlay(c) {
   var m = S.music;
   if (!m || !c) return;
-  if (!queueItems().length || typeof m.playNext !== 'function') { startQueue({ songs: [c.s.id] }, undefined, { id: c.s.id, cid: c.s.cid }); return; }
+  if (!queueItems().length || typeof m.playNext !== 'function') { startQueue({ songs: [c.s.id] }, undefined, { id: c.s.id, cid: c.s.cid }); recMark(c.s); return; }
   // in after the one playing, then on to it (one start at a time, as in jumpTo)
+  recMark(c.s);
   rcWant();
   S.starting = S.starting.then(function () {
     return Promise.resolve().then(function () { return m.playNext({ song: c.s.id }); }).then(function () {
@@ -7088,8 +7477,9 @@ function sgPlay(c) {
 function sgQueueAll() {
   var m = S.music, list = SG.shown.slice();
   if (!m || !list.length) return;
-  if (!queueItems().length) { startQueue({ songs: list.map(function (c) { return c.s.id; }) }, undefined, { id: list[0].s.id, cid: list[0].s.cid }); return; }
+  if (!queueItems().length) { startQueue({ songs: list.map(function (c) { return c.s.id; }) }, undefined, { id: list[0].s.id, cid: list[0].s.cid }); list.forEach(function (c) { recMark(c.s); }); return; }
   if (typeof m.playLater !== 'function') { notice('THIS PLAYER CANNOT DO THAT'); return; }
+  list.forEach(function (c) { recMark(c.s); });
   list.reduce(function (p, c) {
     return p.then(function () { return m.playLater({ song: c.s.id }); });
   }, Promise.resolve()).then(function () {
@@ -7107,8 +7497,7 @@ function onSgClick(e) {
     if (e.detail > 0 && typeof key.blur === 'function') key.blur();
     var what = key.getAttribute('data-sg');
     if (what === 'play') sgPlay(c);
-    else if (what === 'next') queueSong(c.s, true);
-    else if (what === 'later') queueSong(c.s, false);
+    else if (what === 'next' || what === 'later') { queueSong(c.s, what === 'next'); recMark(c.s); }
     return;
   }
   var prev = ui.sgList.querySelector('.mps-row[data-sel="1"]');
@@ -7259,7 +7648,7 @@ function floatMove(win) {
 // player is now.
 function floatFresh() {
   FLOAT.gen++;
-  viz.raf = VZ.raf = LY.raf = 0;
+  viz.raf = VZ.raf = LY.raf = COVER.raf = 0;          // (a frame asked of the old page never comes)
   viz.last = VZ.last = 0;
   if (ui.viz && ui.viz.parentNode) {
     var c = h('canvas', { class: 'mpc-viz', 'aria-hidden': 'true' });
@@ -7271,6 +7660,7 @@ function floatFresh() {
   closeMenu();
   setTimeout(function () {
     kickViz(); vzKick(); lyKick();
+    if (COVER.to && !COVER.raf) COVER.raf = nextFrame(coverStep);   // a colour glide carries on
     markCurrent(true);
     if (deckShown()) setMarquee(S.marquee, true);
   }, 60);
@@ -7682,6 +8072,12 @@ function buildApp() {
   ui.nav.addEventListener('click', onNavClick);
   // dragging playlists into the order the listener wants
   ui.navPls.addEventListener('pointerdown', onPlDown);
+  ui.navPls.addEventListener('pointerover', function (e) {
+    var b = e.target.closest && e.target.closest('[data-go^="playlist:"]');
+    clearTimeout(prefetchTracks.t);
+    if (b) prefetchTracks.t = setTimeout(function () { prefetchTracks('playlist', b.getAttribute('data-go').slice(9)); }, 120);
+  });
+  ui.navPls.addEventListener('pointerleave', function () { clearTimeout(prefetchTracks.t); });
   ui.navPls.addEventListener('pointermove', onPlMove);
   ui.navPls.addEventListener('pointerup', onPlUp);
   ui.navPls.addEventListener('pointercancel', onPlUp);
@@ -7693,6 +8089,9 @@ function buildApp() {
   ui.bTitle = h('span', { class: 'tx' });
   ui.bTitleJp = jp('');
   ui.bMeta = h('div', { class: 'mpb-meta', lang: 'ja' });
+  ui.bKindEn = h('span', { text: '' });
+  ui.bKindJp = jp('');
+  ui.bKind = h('div', { class: 'mpb-kind' }, ui.bKindEn, ui.bKindJp);     // PLAYLIST プレイリスト, over the name in the big header
   ui.bPlay = textKey('playview', 'PLAY', '再生', 'Play from the top (or from the selected song)', I.play);
   ui.bShuffle = textKey('shuffleview', 'SHUFFLE', null, 'Play in random order', I.shuffle);
   // on Apple's own albums and playlists: add the whole thing to the library
@@ -7700,12 +8099,12 @@ function buildApp() {
   ui.bAdd = h('button', { class: 'mp-key mpc-lib', 'data-act': 'addview', type: 'button', hidden: true, 'data-done': '0',
     title: 'Add this to your library (it shows up on your other devices too)' }, svg(I.plus), ui.bAddLabel, jp('追加'));
   ui.bActions = h('div', { class: 'mpb-actions' }, ui.bAdd, ui.bPlay, ui.bShuffle);
-  var head = h('div', { class: 'mpb-head' },
+  var head = ui.bHead = h('div', { class: 'mpb-head' },
     ui.bBack, ui.bArt,
-    h('div', { class: 'mpb-titles' }, h('div', { class: 'mpb-title' }, ui.bTitle, ui.bTitleJp), ui.bMeta),
+    h('div', { class: 'mpb-titles' }, ui.bKind, h('div', { class: 'mpb-title' }, ui.bTitle, ui.bTitleJp), ui.bMeta),
     ui.bActions);
   head.addEventListener('click', onActClick);
-  var cols = h('div', { class: 'mpb-cols' },
+  var cols = ui.bCols = h('div', { class: 'mpb-cols' },
     h('span', { class: 'n', text: '#' }), h('span', { class: 't', text: 'TITLE' }), h('span', { class: 'a', text: 'ARTIST' }),
     h('span', { class: 'al', text: 'ALBUM' }), h('span', { class: 'd', text: 'TIME' }));
   ui.bBody = h('div', { class: 'mpb-body', tabindex: '-1' });
@@ -7713,6 +8112,20 @@ function buildApp() {
   ui.bBody.addEventListener('dblclick', onBodyClick);
   ui.bBody.addEventListener('contextmenu', onBodyMenu);
   ui.bBody.addEventListener('scroll', closeMenu, { passive: true });
+  ui.bBody.addEventListener('scroll', heroFold, { passive: true });
+  head.addEventListener('wheel', heroWheel, { passive: false });
+  cols.addEventListener('wheel', heroWheel, { passive: false });
+  // the keys' width (the folded name stops short of them) and the fold's
+  // length (heroDist) follow the window's and the panels' sizes
+  if (window.ResizeObserver) {
+    var ro = new ResizeObserver(function () {
+      heroDist.v = null;
+      if (ui.browser) syncHero();
+      ui.bHead.style.setProperty('--mpb-aw', ui.bActions.offsetWidth + 'px');
+    });
+    ro.observe(ui.bActions);
+    ro.observe(ui.bBody);
+  }
   ui.toastText = h('span');
   ui.toast = h('div', { class: 'mpb-toast', role: 'status', 'data-show': '0' }, ui.toastText);
   ui.browser = h('section', { class: 'mpa-browser only-full', 'data-kind': 'msg', 'aria-label': 'Browser' },
