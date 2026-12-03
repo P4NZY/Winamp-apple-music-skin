@@ -1488,6 +1488,11 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 }
 .mpa-pl-reset:hover { opacity: 1; color: var(--mp-lit); border-color: var(--mp-lit); }
 .mpa-pl-reset[hidden] { display: none; }
+/* The PLAYLISTS row can't hold its Japanese label as well as RESET (it would
+   push RESET out of the panel), so the label steps aside while RESET shows,
+   and the ridges keep a good width either way. */
+.mpa-nav-sec .mp-grip { min-width: 28px; }
+.mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) .mp-jp { display: none; }
 .mpa-nav-item {
   display: flex;
   align-items: center;
@@ -2168,6 +2173,28 @@ html[data-mp-mode="compact"] .mpc-pl { flex: 1 1 250px; }
 .mpc-row .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mpc-row .d { opacity: .7; font-variant-numeric: tabular-nums; }
 .mpc-row[data-sel="1"] { background: color-mix(in srgb, var(--mp-lcd-fg) 20%, var(--mp-lcd-bg)); }
+/* where songs from GET RECOMMENDATIONS start in the queue */
+.mpc-sep {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 22px;
+  margin-top: 4px;
+  padding: 0 10px 0 12px;
+  color: var(--mp-lcd-fg);
+  font: 800 9px/1 var(--mp-f-ui);
+  letter-spacing: .2em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.mpc-sep .mpc-sep-t { opacity: .8; }
+.mpc-sep .mp-jp { font-size: 10px; font-weight: 400; letter-spacing: .08em; opacity: .6; }
+.mpc-sep-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--mp-lcd-fg), transparent);
+  opacity: .45;
+}
 .mpc-row[data-cur="1"] { color: #fff; text-shadow: var(--mp-glow); font-weight: 700; }
 .mpc-row[data-cur="1"] .n { opacity: 1; }
 .mpc-empty {

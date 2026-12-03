@@ -2387,7 +2387,9 @@ function rcStart(note, back, what) {
     try { if (mk && mk.PlayerShuffleMode) m.shuffleMode = note.shuffle ? mk.PlayerShuffleMode.songs : mk.PlayerShuffleMode.off; } catch (e) {}
     refreshModes();
   }
+  var rec = S.recIds;                      // the same queue again: its recommended songs stay marked
   startQueue({ songs: note.ids, startWith: note.pos }, undefined, { id: note.id, cid: note.id });
+  S.recIds = rec;
   var tok = S.startTok, started = 0;
   S.starting.then(function () { started = performance.now(); });
   (function look() {
@@ -2704,9 +2706,14 @@ function renderQueue() {
     return;
   }
   var keep = list.scrollTop, frag = document.createDocumentFragment(), total = 0, max = Math.min(items.length, 3000);
-  for (var i = 0; i < max; i++) {
+  for (var i = 0, rec, wasRec = false; i < max; i++) {
     var info = itemInfo(items[i]);
     total += info.dur;
+    // a bar where songs from GET RECOMMENDATIONS start (not when the whole queue is theirs)
+    rec = isRecItem(items[i], info);
+    if (rec && !wasRec && i > 0) frag.appendChild(h('div', { class: 'mpc-sep', 'aria-hidden': 'true' },
+      h('span', { class: 'mpc-sep-t', text: 'RECOMMENDED' }), jp('おすすめ'), h('span', { class: 'mpc-sep-line' })));
+    wasRec = rec;
     frag.appendChild(h('div', { class: 'mpc-row', 'data-i': String(i), 'data-id': rcItemId(items[i]), role: 'option' },
       h('span', { class: 'n', text: (i + 1) + '.' }),
       h('span', { class: 't', text: (info.artist ? info.artist + ' - ' : '') + info.title }),
@@ -2723,6 +2730,21 @@ function renderQueue() {
   else { list.scrollTop = keep; markCurrent(false); }
 }
 
+// Songs queued from the recommendations window, by their ids (catalog and
+// library), so the queue can show where they start. A new queue clears them.
+function recMark(s) {
+  if (!s) return;
+  if (!S.recIds) S.recIds = {};
+  if (s.id) S.recIds[String(s.id)] = 1;
+  if (s.cid) S.recIds[String(s.cid)] = 1;
+}
+function isRecItem(it, info) {
+  var r = S.recIds;
+  if (!r) return false;
+  info = info || itemInfo(it);
+  return !!(r[rcItemId(it)] || (info.id && r[info.id]) || (info.cid && r[info.cid]));
+}
+
 // which song is playing, and where in the queue
 function curKey() {
   var it = nowItem();
@@ -2731,8 +2753,8 @@ function curKey() {
 
 function markCurrent(scroll) {
   if (!ui.list) return;
-  var idx = curIndex(), rows = ui.list.children, old = ui.list.querySelector('.mpc-row[data-cur="1"]');
-  var row = idx >= 0 && rows[idx] && rows[idx].classList.contains('mpc-row') ? rows[idx] : null;
+  var idx = curIndex(), old = ui.list.querySelector('.mpc-row[data-cur="1"]');
+  var row = idx >= 0 ? ui.list.querySelector('.mpc-row[data-i="' + idx + '"]') : null;
   if (old && old !== row) old.removeAttribute('data-cur');
   if (row) {
     row.setAttribute('data-cur', '1');
@@ -5465,6 +5487,7 @@ function startQueue(opts, shuffle, want) {
   // Starts run one after another (two at once trip the player up); when
   // several are waiting, only the newest is carried out.
   var tok = ++S.startTok;
+  S.recIds = {};                           // a new queue: no recommended songs in it yet
   rcWant();
   function done() { if (tok === S.startTok) S.startDone = tok; }
   S.starting = S.starting.then(function () {
@@ -7073,8 +7096,9 @@ function sgSyncKeys() {
 function sgPlay(c) {
   var m = S.music;
   if (!m || !c) return;
-  if (!queueItems().length || typeof m.playNext !== 'function') { startQueue({ songs: [c.s.id] }, undefined, { id: c.s.id, cid: c.s.cid }); return; }
+  if (!queueItems().length || typeof m.playNext !== 'function') { startQueue({ songs: [c.s.id] }, undefined, { id: c.s.id, cid: c.s.cid }); recMark(c.s); return; }
   // in after the one playing, then on to it (one start at a time, as in jumpTo)
+  recMark(c.s);
   rcWant();
   S.starting = S.starting.then(function () {
     return Promise.resolve().then(function () { return m.playNext({ song: c.s.id }); }).then(function () {
@@ -7088,8 +7112,9 @@ function sgPlay(c) {
 function sgQueueAll() {
   var m = S.music, list = SG.shown.slice();
   if (!m || !list.length) return;
-  if (!queueItems().length) { startQueue({ songs: list.map(function (c) { return c.s.id; }) }, undefined, { id: list[0].s.id, cid: list[0].s.cid }); return; }
+  if (!queueItems().length) { startQueue({ songs: list.map(function (c) { return c.s.id; }) }, undefined, { id: list[0].s.id, cid: list[0].s.cid }); list.forEach(function (c) { recMark(c.s); }); return; }
   if (typeof m.playLater !== 'function') { notice('THIS PLAYER CANNOT DO THAT'); return; }
+  list.forEach(function (c) { recMark(c.s); });
   list.reduce(function (p, c) {
     return p.then(function () { return m.playLater({ song: c.s.id }); });
   }, Promise.resolve()).then(function () {
@@ -7107,8 +7132,7 @@ function onSgClick(e) {
     if (e.detail > 0 && typeof key.blur === 'function') key.blur();
     var what = key.getAttribute('data-sg');
     if (what === 'play') sgPlay(c);
-    else if (what === 'next') queueSong(c.s, true);
-    else if (what === 'later') queueSong(c.s, false);
+    else if (what === 'next' || what === 'later') { queueSong(c.s, what === 'next'); recMark(c.s); }
     return;
   }
   var prev = ui.sgList.querySelector('.mps-row[data-sel="1"]');
