@@ -16,7 +16,7 @@ Looking for Spotify and SoundCloud? The same player for those is [Stream Player]
   - a short start-up sequence when it opens (you can switch it off)
   - in a small window the library becomes a drawer and the song a bar along the top
 
-  **V1**, the last switch in THEMES, brings back the classic layout described below.
+  **V1**, the last switch in THEMES, brings back the classic layout described below. In V1, the **V2** key at the top, next to COMPACT, goes back to the terminal.
 - **Deck:** time display, level meter, transport keys and volume across the top. Click the small meter to change what it shows: rows of lamps, classic green-to-red bars, or an oscilloscope.
 - **Library:** your playlists, songs, albums and artists, plus search across the whole Apple Music catalog. Songs you add to your library or to a playlist sync to your other devices.
 - **Visualizer panel:** 15 WebGL effects (waves, stars, tunnel, plasma, sakura, fireworks and more) that move with the music.
