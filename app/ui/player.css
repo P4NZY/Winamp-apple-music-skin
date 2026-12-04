@@ -2991,7 +2991,33 @@ html[data-cx="1"] #mp-app .mpc-pl-count { font: 10.5px/1 var(--cx-f-data); color
   font-weight: 700;
 }
 #mp-app[data-cx="1"] .mpa-nav-item[aria-current="true"] :is(svg, .mp-jp) { color: var(--mp-lcd-bg); opacity: .75; }
-#mp-app[data-cx="1"] .mpa-pl-reset { border-radius: 0; font: 400 11px/1 var(--cx-f-label); letter-spacing: .16em; padding-top: 2px; }
+/* RESET (shown once the playlists are reordered): a small key like the terminal's others,
+   at the right end of the PLAYLISTS row. The ridges give way to it, so it stays inside the
+   column at every width (the column narrows at 1279px and below). */
+#mp-app[data-cx="1"] .mpa-nav-sec .mp-grip { min-width: 0; }
+#mp-app[data-cx="1"] .mpa-pl-reset {
+  --k: var(--cx-line2);
+  height: 20px;
+  margin-left: auto;
+  padding: 2px calc(8px - .16em) 0 8px;    /* (the letter spacing after the last letter, taken off the right) */
+  border: 1px solid var(--k);
+  border-radius: 0;
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+  background:
+    linear-gradient(135deg, transparent calc(50% - .8px), var(--k) 50%, transparent calc(50% + .8px)) 0 0 / 4px 4px no-repeat border-box,
+    linear-gradient(135deg, transparent calc(50% - .8px), var(--k) 50%, transparent calc(50% + .8px)) 100% 100% / 4px 4px no-repeat border-box,
+    linear-gradient(180deg, color-mix(in srgb, #fff 5%, var(--mp-shell-a)), color-mix(in srgb, #000 30%, var(--mp-shell-b)));
+  font: 400 11px/1 var(--cx-f-label);
+  letter-spacing: .16em;
+  opacity: 1;
+}
+#mp-app[data-cx="1"] .mpa-pl-reset:hover { --k: color-mix(in srgb, var(--mp-lit) 80%, transparent); color: var(--cx-hot); }
+/* 1060-1279px wide, the column is at its narrowest: while RESET shows, the playlist count
+   steps aside too (as the Japanese label does), so the row fits in every theme and lettering
+   (Hazard's label tab is the widest). The drawer, in smaller windows, is wide enough. */
+@media (min-width: 1060px) and (max-width: 1279px) {
+  #mp-app[data-cx="1"] .mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) .mpc-pl-count { display: none; }
+}
 
 /* ==== the channel in the middle ==== */
 html[data-mp-mode] #mp-app[data-cx="1"] .cx-ws {
@@ -3388,36 +3414,41 @@ html[data-cx="1"] #mp-app .mp-slider-thumb { height: 16px; }
 html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 2px 16px 14px; }
 #mp-app[data-cx="1"][data-viz="0"][data-lyr="0"][data-pl="0"] .cx-np-bay { display: none; }
 html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay > .mpa-side { flex: 1 1 auto; height: auto; min-height: 0; padding: 0; gap: 10px; }
+/* One panel on - the visualizer, the lyrics or the queue - takes the same slot,
+   under the whole deck. F5 FUL gives the visualizer the whole window. */
 /* nothing under the deck: it sits in the middle of the column */
 #mp-app[data-cx="1"][data-viz="0"][data-lyr="0"][data-pl="0"] .cx-np-top { flex: 1 1 auto; justify-content: center; }
 
-/* With the visualizer or the lyrics on, the deck folds up to make room:
-   a smaller disc, with the names, the chips and the clock beside it */
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-top {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas: "head head" "disc names" "disc meta" "disc clock" "ctl ctl";
-  align-items: center;
-  gap: 7px 14px;
-  padding-bottom: 12px;
+/* With two or three panels on, the deck folds up to make room for them:
+   a smaller disc, with the names, the chips and the clock beside it.
+   (Wide windows; narrow ones have a bar of their own, below.) */
+@media (min-width: 860px) {
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-top {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "head head" "disc names" "disc meta" "disc clock" "ctl ctl";
+    align-items: center;
+    gap: 7px 14px;
+    padding-bottom: 12px;
+  }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-head { grid-area: head; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-disc { grid-area: disc; --d: 124px; margin: 0; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-disc-l { display: none; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-names { grid-area: names; gap: 3px; text-align: left; align-self: end; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-title { font-size: 21px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-artist { font-size: 10.5px; letter-spacing: .12em; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-meta { grid-area: meta; min-width: 0; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-meta .mpc-meta { align-items: flex-start; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-meta .mpc-album { display: none; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-meta .mpc-chips { justify-content: flex-start; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock { grid-area: clock; min-width: 0; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-clock { height: 50px; column-gap: 9px; padding: 0 9px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-time { font-size: 34px; padding-top: 6px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-time::before { top: 6px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-viz { height: 28px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-ctl { grid-area: ctl; min-width: 0; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-ctl .mpc-transport .mp-key { height: 34px; }
 }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-head { grid-area: head; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-disc { grid-area: disc; --d: 124px; margin: 0; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-disc-l { display: none; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-names { grid-area: names; gap: 3px; text-align: left; align-self: end; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-title { font-size: 21px; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-artist { font-size: 10.5px; letter-spacing: .12em; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-meta { grid-area: meta; min-width: 0; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-meta .mpc-meta { align-items: flex-start; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-meta .mpc-album { display: none; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-meta .mpc-chips { justify-content: flex-start; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-clock { grid-area: clock; min-width: 0; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-clock .mpc-clock { height: 50px; column-gap: 9px; padding: 0 9px; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-clock .mpc-time { font-size: 34px; padding-top: 6px; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-clock .mpc-time::before { top: 6px; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-clock .mpc-viz { height: 28px; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-ctl { grid-area: ctl; min-width: 0; }
-#mp-app[data-cx="1"]:is([data-viz="1"], [data-lyr="1"]) .cx-np-ctl .mpc-transport .mp-key { height: 34px; }
 html[data-cx="1"] #mp-app .mpc-pl-list { font: 12px/1 var(--cx-f-data); }
 html[data-cx="1"] #mp-app .mpc-row { height: 26px; contain-intrinsic-size: auto 26px; }
 html[data-cx="1"] #mp-app .mpc-row:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 14%, transparent), transparent 80%); }

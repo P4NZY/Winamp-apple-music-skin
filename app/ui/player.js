@@ -8091,8 +8091,8 @@ function setOnTop(on) {
 //   - the "now playing" column on the right: the cover on a spinning data
 //     disc ringed by the song's progress, the names (decoded when the song
 //     changes), the clock and the keys; under them the panels that are on
-//     (visualizer, lyrics, queue), as in the classic layout - the deck
-//     folds up to make room for them
+//     (visualizer, lyrics, queue), as in the classic layout - one takes
+//     the room under the deck; for two or three the deck folds up
 //   - the song's timeline along the bottom
 //   - at the right end of the top bar, the equalizer (Mac)
 // Nothing is built twice: the classic deck's parts are moved into these
