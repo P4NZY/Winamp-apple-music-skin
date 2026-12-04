@@ -2806,8 +2806,10 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip::after {
 }
 #mp-app[data-cx="1"] .mpa-search input { font: 12.5px/1 var(--cx-f-data); letter-spacing: .06em; }
 #mp-app[data-cx="1"] .mpa-search:focus-within { border-color: var(--cx-ink); box-shadow: inset 0 0 14px rgba(0, 0, 0, .7), inset 0 0 0 1px color-mix(in srgb, var(--mp-lcd-fg) 40%, transparent); }
-/* (themes and the compact player are on the rail, F6 and F8: the bar's end holds the equalizer) */
+/* (themes and the compact player are on the rail, F6 and F8: the bar's end holds the equalizer.
+   V1's V2 key, which switches to the terminal, is left out wherever the terminal is on) */
 #mp-app[data-cx="1"] .mpc-strip > :is([data-act="theme"], [data-act="compact"]) { display: none; }
+html[data-cx="1"] #mp-app .mpc-v2 { display: none; }
 /* the readouts */
 .cx-sys {
   flex: none;
