@@ -182,6 +182,7 @@ var I = {
   pin:     'M9 3h6v2l-1 1v5l3 3v2h-4.2v5h-1.6v-5H7v-2l3-3V6L9 5z',
   mini:    'M3 5h18v14H3zm2 2v10h14V7zm6 5h6v3.5h-6z',
   full:    'M3 4h18v16H3zm2 2v3h14V6zm0 5v7h4v-7zm6 0v7h8v-7z',
+  term:    'M3 4h18v16H3zm2 2v12h14V6zm1.6 3.4L8 8l4 4l-4 4l-1.4-1.4L9.2 12zM13 14h4v2h-4z',
   speaker: 'M4 9v6h4l5 4V5L8 9zM15.5 8.5a4.5 4.5 0 0 1 0 7z',
   chevron: 'M5.5 8.6L12 15.1l6.5-6.5 1.4 1.4-7.9 7.9-7.9-7.9z',
   close:   'M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z',
@@ -7841,11 +7842,23 @@ var MAC_CSS = [
 ].join('\n');
 
 // ------------------------------------------------------------- actions -------
+// V2, the terminal (on), or V1, the classic layout (off). Settings → VERSION
+// switches both ways; in V1 the V2 key in the top strip switches back too.
+function setCx(on) {
+  S.cx = !!on;
+  store.set('cxUi', S.cx);
+  CX.bootAsk = S.cx;                   // (into V2: its start-up sequence, if that is on)
+  applyTheme();
+  cxSync();
+  syncPanel();
+}
+
 var ACT = {
   full: function () { setMode('full'); },
   compact: function () { setMode('compact'); },
   apple: function () { setMode('apple'); },
   theme: function () { openPanel(); },
+  v2: function () { setCx(true); },     // (V1's key back to the terminal)
   addview: function () { doAddCollection(B.view); },
   plreset: function () { store.del('plOrder'); renderNavPlaylists(); notice('PLAYLISTS BACK IN APPLE MUSIC\'S ORDER', true); },
   nowmenu: function () {                 // the "+ ADD" on the song display: the menu for the song that is playing
@@ -8078,8 +8091,8 @@ function setOnTop(on) {
 //   - the "now playing" column on the right: the cover on a spinning data
 //     disc ringed by the song's progress, the names (decoded when the song
 //     changes), the clock and the keys; under them the panels that are on
-//     (visualizer, lyrics, queue), as in the classic layout - the deck
-//     folds up to make room for them
+//     (visualizer, lyrics, queue), as in the classic layout - one takes
+//     the room under the deck; for two or three the deck folds up
 //   - the song's timeline along the bottom
 //   - at the right end of the top bar, the equalizer (Mac)
 // Nothing is built twice: the classic deck's parts are moved into these
@@ -8605,6 +8618,8 @@ function buildApp() {
     h('label', { class: 'mpa-search only-full' }, svg(I.search), ui.search),
     keyBtn('theme', I.theme, 'Themes and settings', 'mpc-ibtn'),
     ui.pinBtn,
+    // V1 only (V2 hides it): back to the terminal. Settings → VERSION switches back to V1.
+    textKey('v2', 'V2', null, 'Switch to V2, the terminal (Settings → VERSION switches back to V1)', I.term, 'only-full mpc-v2'),
     textKey('compact', 'COMPACT', null, 'Small player (Ctrl+M)', I.mini, 'only-full'),
     textKey('full', 'LIBRARY', null, 'Back to the full player (Ctrl+M)', null, 'only-compact'));
   ui.strip.addEventListener('click', onActClick);
@@ -9033,7 +9048,7 @@ function buildPanel() {
       var key = opt.getAttribute('data-opt');
       if (key === 'onTop') setOnTop(!S.onTop);
       // V1 on: the classic layout; off: V2, the terminal (with its start-up sequence)
-      else if (key === 'v1') { S.cx = !S.cx; store.set('cxUi', S.cx); CX.bootAsk = S.cx; applyTheme(); cxSync(); syncPanel(); }
+      else if (key === 'v1') setCx(!S.cx);
       else if (key === 'cxBoot') { S.cxBoot = !S.cxBoot; store.set('cxBoot', S.cxBoot); syncPanel(); }
       else if (key === 'autoCompact') { S.autoCompact = !S.autoCompact; store.set('autoCompact', S.autoCompact); syncPanel(); }
       else if (key === 'eqOn') { S.eqOn = !S.eqOn; eqStore(); syncPanel(); eqSend(); eqKeep(); }
