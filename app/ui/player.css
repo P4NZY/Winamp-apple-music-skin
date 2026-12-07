@@ -2756,7 +2756,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip::after {
 
 /* the song line, as a ticker */
 .cx-tick {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-width: 120px;
   height: 30px;
   margin: 0 12px 0 14px;
@@ -2793,8 +2793,10 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip::after {
   color: var(--cx-text);
   text-shadow: var(--mp-glow);
 }
+/* (the search shares the bar with the ticker, half and half, up to 560px) */
 #mp-app[data-cx="1"] .mpa-search {
-  flex: 0 1 250px;
+  flex: 1 1 0%;
+  max-width: 560px;
   height: 30px;
   border-radius: 0;
   border: 1px solid var(--cx-line);
@@ -2810,52 +2812,6 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip::after {
    V1's V2 key, which switches to the terminal, is left out wherever the terminal is on) */
 #mp-app[data-cx="1"] .mpc-strip > :is([data-act="theme"], [data-act="compact"]) { display: none; }
 html[data-cx="1"] #mp-app .mpc-v2 { display: none; }
-/* the readouts */
-.cx-sys {
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  height: 30px;
-  margin-left: 10px;
-  border: 1px solid var(--cx-line2);
-  background: color-mix(in srgb, #000 40%, var(--mp-shell-b));
-}
-.cx-rd {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 10px;
-  border-left: 1px solid var(--cx-line2);
-  font: 400 12px/1 var(--cx-f-label);
-  letter-spacing: .2em;
-  color: var(--cx-faint);
-  white-space: nowrap;
-}
-.cx-rd:first-child { border-left: 0; }
-.cx-rd > span { padding-top: 2px; }
-.cx-rd b { font: 400 12px/1 var(--cx-f-data); letter-spacing: .06em; color: var(--cx-text); }
-.cx-st { min-width: 92px; }
-.cx-st-tx { font: 400 13px/1 var(--cx-f-label); letter-spacing: .2em; color: var(--cx-dim); padding-top: 2px; }
-.cx-st-lamp { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--cx-faint); }
-#mp-app[data-state="play"] .cx-st-tx { color: var(--cx-ink); }
-#mp-app[data-state="play"] .cx-st-lamp { background: var(--cx-ink); box-shadow: 0 0 8px var(--cx-ink); animation: cx-breathe 1.6s ease-in-out infinite; }
-#mp-app[data-state="pause"] .cx-st-tx,
-#mp-app[data-state="pause"] .cx-st-lamp { color: var(--cx-amb); background-color: var(--cx-amb); }
-#mp-app[data-state="pause"] .cx-st-tx { background: none; animation: mp-blink 1.1s steps(2, jump-none) infinite; }
-#mp-app[data-state="load"] .cx-st-lamp { background: var(--cx-hot); animation: mp-blink .4s steps(2, jump-none) infinite; }
-@keyframes cx-breathe { 50% { opacity: .45; } }
-.cx-bars { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
-.cx-bars i { width: 3px; height: 100%; background: var(--cx-faint); transform-origin: bottom; }
-.cx-bars i:nth-child(1) { transform: scaleY(.3); }
-.cx-bars i:nth-child(2) { transform: scaleY(.45); }
-.cx-bars i:nth-child(3) { transform: scaleY(.6); }
-.cx-bars i:nth-child(4) { transform: scaleY(.8); }
-#mp-app[data-state="play"] .cx-bars i { background: var(--cx-ink); animation: cx-sig 1.3s ease-in-out infinite alternate; }
-#mp-app[data-state="play"] .cx-bars i:nth-child(2) { animation-delay: -.4s; }
-#mp-app[data-state="play"] .cx-bars i:nth-child(3) { animation-delay: -.9s; }
-#mp-app[data-state="play"] .cx-bars i:nth-child(4) { animation-delay: -.2s; }
-#mp-app[data-state="play"] .cx-bars i:nth-child(5) { animation-delay: -.7s; background: var(--cx-hot); }
-@keyframes cx-sig { 0% { transform: scaleY(.25); } 100% { transform: scaleY(1); } }
 
 /* ==== the rail of function keys ==== */
 html[data-mp-mode] #mp-app[data-cx="1"] .cx-rail {
@@ -3243,10 +3199,10 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np {
     0 0 0 1px color-mix(in srgb, var(--mp-lcd-fg) 30%, transparent),
     0 0 0 5px color-mix(in srgb, #000 50%, transparent),
     0 0 34px -4px color-mix(in srgb, var(--mp-lcd-fg) 35%, transparent);
-  animation: cx-spin 28s linear infinite;
-  animation-play-state: paused;
 }
-#mp-app[data-state="play"] :is(.cx-disc-plat, .cx-disc-words) { animation-play-state: running; }
+/* (the platter turns only while a song loads, and stops the right way up: player.js, cxSpin.
+   The words round it drift while the song plays) */
+#mp-app[data-state="play"] .cx-disc-words { animation-play-state: running; }
 @keyframes cx-spin { to { transform: rotate(360deg); } }
 .cx-disc-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cx-disc[data-empty="1"] .cx-disc-art { display: none; }
@@ -3625,7 +3581,7 @@ html[data-cx="1"] #mp-app .mpl-line[data-side="r"][data-on="1"]:not([data-gap="1
 }
 html[data-cx="1"] #mp-app .mpl-credit { font-family: var(--cx-f-data); letter-spacing: .1em; }
 
-/* ==== the disc: a sweep runs round the ticks while it plays ==== */
+/* ==== the disc: a sweep runs round the ticks while a song loads ==== */
 .cx-disc-ticks::after {
   content: "";
   position: absolute;
@@ -3637,7 +3593,7 @@ html[data-cx="1"] #mp-app .mpl-credit { font-family: var(--cx-f-data); letter-sp
   opacity: 0;
   transition: opacity .6s ease;
 }
-#mp-app[data-state="play"] .cx-disc-ticks::after { animation-play-state: running; opacity: 1; }
+#mp-app[data-state="load"] .cx-disc-ticks::after { animation-play-state: running; opacity: 1; }
 
 /* ==== album tiles: brackets lock on under the pointer ==== */
 #mp-app[data-cx="1"] .mpg-tile { position: relative; }
@@ -3820,9 +3776,11 @@ html[data-cx="1"][data-mp-mode="compact"] #mp-app .mpc-chips { gap: 5px; }
 html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-viz { flex: 1.1 1 0; }
 html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
 
-/* ==== the equalizer, at the right end of the bar (Mac) ====
-   EQ switches it on and off, the ten little bars are its bands, the arrows
-   step through the presets (the bands themselves: Settings, F6) */
+/* ==== the tempo and the equalizer, at the right end of the bar ====
+   BPM: the song's tempo. Then (Mac) EQ switches the equalizer on and off,
+   the ten little bars are its bands, the arrows step through the presets;
+   the bars and the preset's name open its panel (below). Where the app
+   cannot shape the sound (Windows) only the tempo shows */
 .cx-eq {
   flex: none;
   display: flex;
@@ -3839,7 +3797,22 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
     color-mix(in srgb, #000 50%, var(--mp-lcd-bg));
   box-shadow: inset 0 0 12px rgba(0, 0, 0, .6);
 }
-.cx-eq[hidden] { display: none; }
+.cx-eq[data-eq="0"] > :not(.cx-eq-bpm) { display: none; }
+.cx-eq-bpm {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px 0 9px;
+  border-right: 1px solid var(--cx-line2);
+  font: 400 12px/1 var(--cx-f-label);
+  letter-spacing: .2em;
+  color: var(--cx-faint);
+  white-space: nowrap;
+}
+.cx-eq-bpm > span { padding-top: 2px; }
+.cx-eq-bpm b { min-width: 3ch; font: 400 12.5px/1 var(--cx-f-data); letter-spacing: .06em; color: var(--cx-text); }
+.cx-eq[data-eq="0"] .cx-eq-bpm { padding-right: 9px; border-right: 0; }
 .cx-eq-on {
   display: flex;
   align-items: center;
@@ -3854,7 +3827,6 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
 .cx-eq-on .mp-led { flex: none; margin-top: -2px; }
 .cx-eq-on:hover { color: var(--cx-hot); }
 .cx-eq[data-on="1"] .cx-eq-on { color: var(--cx-text); }
-.cx-eq[data-on="1"] .cx-eq-on .mp-led { background: var(--cx-ink); box-shadow: 0 0 7px var(--cx-ink); }
 .cx-eq-bars {
   display: flex;
   align-items: stretch;
@@ -3876,10 +3848,151 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
   transition: height .3s ease;
 }
 .cx-eq[data-on="1"] .cx-eq-bars { color: var(--cx-ink); }
+/* (the bars are a key: they open the panel) */
+.cx-eq-adj {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  background: none;
+  cursor: pointer;
+}
+.cx-eq-adj:hover,
+.cx-eq[data-open="1"] .cx-eq-adj { border-color: var(--cx-line); background: color-mix(in srgb, var(--mp-lcd-fg) 8%, transparent); }
 .cx-eq-step { width: 16px; height: 24px; display: grid; place-items: center; font: 17px/1 var(--cx-f-data); color: var(--cx-dim); cursor: pointer; }
 .cx-eq-step:hover { color: var(--cx-hot); }
-.cx-eq-name { min-width: 66px; text-align: center; font: 400 13px/1 var(--cx-f-label); letter-spacing: .18em; color: var(--cx-dim); padding-top: 2px; white-space: nowrap; }
+.cx-eq-name { min-width: 66px; height: 24px; padding: 2px 0 0; border: 0; background: none; text-align: center; font: 400 13px/1 var(--cx-f-label); letter-spacing: .18em; color: var(--cx-dim); white-space: nowrap; cursor: pointer; }
 .cx-eq[data-on="1"] .cx-eq-name { color: var(--cx-amb); }
+.cx-eq .cx-eq-name:hover,
+.cx-eq[data-open="1"] .cx-eq-name { color: var(--cx-hot); }
+
+/* ==== the equalizer's panel, under the bar's end ====
+   the preamp and the ten bands as faders (-12 to +12 dB), each lit from the
+   0 line to where it is set, and the presets. Dimmed while the equalizer is
+   off (moving a fader switches it on: player.js, cxEqpSet) */
+.cx-eqp {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 12px;
+  z-index: 60;
+  width: 436px;
+  max-width: calc(100vw - 24px);
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, .6));
+  animation: cx-eqp-in .14s ease-out;
+}
+.cx-eqp[hidden] { display: none; }
+@keyframes cx-eqp-in { from { opacity: 0; transform: translateY(-5px); } }
+.cx-eqp-in {
+  display: grid;
+  gap: 10px;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--cx-line);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  background:
+    linear-gradient(45deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 100% 0 / 12px 12px no-repeat border-box,
+    linear-gradient(45deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 0 100% / 12px 12px no-repeat border-box,
+    linear-gradient(180deg, color-mix(in srgb, #000 24%, var(--mp-shell-a)), color-mix(in srgb, #000 44%, var(--mp-shell-b)));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 5%, transparent);
+}
+.cx-eqp-head { display: flex; align-items: center; gap: 8px; height: 22px; white-space: nowrap; }
+.cx-eqp-head .mp-jp { font-size: 10px; letter-spacing: .1em; color: var(--cx-faint); }
+.cx-eqp-db { font: 400 10px/1 var(--cx-f-data); letter-spacing: .14em; color: var(--cx-faint); }
+.cx-eqp-on {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  min-width: 58px;
+  padding: 2px 9px 0 8px;
+  border: 1px solid var(--cx-line2);
+  background: color-mix(in srgb, #000 40%, var(--mp-lcd-bg));
+  font: 400 13px/1 var(--cx-f-label);
+  letter-spacing: .2em;
+  color: var(--cx-dim);
+  cursor: pointer;
+}
+.cx-eqp-on .mp-led { flex: none; margin-top: -2px; }
+.cx-eqp-on:hover { border-color: var(--cx-line); color: var(--cx-hot); }
+.cx-eqp-on[data-on="1"] { border-color: var(--cx-line); color: var(--cx-text); }
+/* the faders */
+.cx-eqp-faders {
+  display: grid;
+  grid-template-columns: 26px 40px repeat(10, minmax(0, 1fr));
+  padding: 9px 8px 7px 4px;
+  border: 1px solid var(--cx-line2);
+  background: var(--cx-scan), color-mix(in srgb, #000 55%, var(--mp-lcd-bg));
+  box-shadow: inset 0 0 16px rgba(0, 0, 0, .7);
+  transition: opacity .2s ease;
+}
+.cx-eqp:not([data-on="1"]) .cx-eqp-faders { opacity: .62; }
+.cx-eqp-scale { position: relative; }
+.cx-eqp-scale span { position: absolute; right: 5px; transform: translateY(-50%); font: 400 9.5px/1 var(--cx-f-data); color: var(--cx-faint); }
+.cx-eqp-scale span:nth-child(1) { top: 20px; }      /* (the faders' row starts 17px down; a fader's 6px cap travels 3px to 115px) */
+.cx-eqp-scale span:nth-child(2) { top: 76px; }
+.cx-eqp-scale span:nth-child(3) { top: 132px; }
+.cx-eqp-band {
+  display: grid;
+  grid-template-rows: 12px 118px 11px;
+  row-gap: 5px;
+  justify-items: center;
+  align-items: center;
+  min-width: 0;
+  cursor: pointer;
+}
+.cx-eqp-pre { margin-right: 8px; border-right: 1px solid var(--cx-line2); }
+.cx-eqp-v { font: 400 10.5px/1 var(--cx-f-data); color: var(--cx-dim); }
+.cx-eqp-v[data-s="1"] { color: var(--cx-ink); }
+.cx-eqp-v[data-s="-1"] { color: var(--cx-amb); }
+.cx-eqp-f { padding-top: 2px; font: 400 11px/1 var(--cx-f-label); letter-spacing: .08em; color: var(--cx-dim); white-space: nowrap; }
+.cx-eqp-pre .cx-eqp-f { color: var(--cx-amb); }
+.cx-eqp-range {
+  --lv: .5;
+  --y: calc(3px + var(--lv) * (100% - 6px));        /* where the cap is, from the bottom */
+  -webkit-appearance: none;
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 18px;
+  height: 118px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.cx-eqp-range::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, .65) 2px 3px) 50% 0 / 8px 100% no-repeat,
+    linear-gradient(0deg, transparent min(var(--y), 50%), var(--cx-ink) min(var(--y), 50%) max(var(--y), 50%), transparent max(var(--y), 50%)) 50% 0 / 8px 100% no-repeat,
+    linear-gradient(var(--cx-line), var(--cx-line)) 50% 50% / 100% 1px no-repeat,
+    linear-gradient(color-mix(in srgb, var(--mp-shell-text) 10%, transparent), color-mix(in srgb, var(--mp-shell-text) 10%, transparent)) 50% 0 / 8px 100% no-repeat;
+}
+.cx-eqp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 6px;
+  border: 0;
+  background: var(--cx-text);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .75), 0 0 8px color-mix(in srgb, var(--mp-lcd-fg) 55%, transparent);
+}
+.cx-eqp-band:hover .cx-eqp-range::-webkit-slider-thumb,
+.cx-eqp-range:focus-visible::-webkit-slider-thumb { background: var(--cx-hot); box-shadow: 0 0 0 1px rgba(0, 0, 0, .75), 0 0 10px var(--cx-hot); }
+.cx-eqp-range:focus-visible { outline: 1px solid var(--cx-hot); outline-offset: 3px; }
+/* the presets */
+.cx-eqp-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+#mp-app[data-cx="1"] .cx-eqp-keys .mp-key { height: 25px; padding: 2px 0 0; font: 400 12.5px/1 var(--cx-f-label); letter-spacing: .16em; color: var(--cx-dim); }
+#mp-app[data-cx="1"] .cx-eqp-keys .mp-key[aria-pressed="true"] {
+  --k: color-mix(in srgb, var(--mp-lcd-fg) 70%, transparent);
+  color: var(--cx-text);
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--mp-lcd-fg) 28%, transparent) !important;
+}
+.cx-eqp-say { font: 400 10.5px/1.45 var(--cx-f-data); letter-spacing: .05em; color: var(--cx-ink); }
+.cx-eqp-say[data-kind="warn"] { color: var(--cx-amb); }
+.cx-eqp-say[hidden] { display: none; }
 
 /* ==== F1 folds the library column away (wide windows) ==== */
 @media (min-width: 1060px) {
@@ -3955,7 +4068,6 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
   }
   .cx-id { width: 132px; }
   .cx-id-en > small { display: none; }
-  .cx-sys .cx-rd:last-child { display: none; }          /* LOC */
   .cx-ws-mem { display: none; }
   .cx-np-top { padding: 10px 14px; }
   .cx-np-title { font-size: 24px; }
@@ -3979,7 +4091,6 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
       linear-gradient(90deg, color-mix(in srgb, #000 40%, var(--mp-shell-b)), color-mix(in srgb, #000 22%, var(--mp-shell-b)));
   }
   html[data-mp-mode] #mp-app[data-cx="1"][data-cxdir="1"] .mpa-nav { display: flex; animation: cx-dir-in .2s steps(5, end); }
-  .cx-sys .cx-sig { display: none; }
   .cx-ws-jp { display: none; }
 }
 @keyframes cx-dir-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
@@ -4041,8 +4152,6 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
   html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay > .mpa-side { flex-direction: row; }
   html[data-mp-mode] #mp-app[data-cx="1"] .cx-tl { margin: 0 10px; }
   .cx-tick { min-width: 90px; }
-  #mp-app[data-cx="1"] .mpa-search { flex: 0 1 180px; }
-  .cx-sys .cx-rd:not(.cx-st) { display: none; }
   .cx-ws-head .cx-ws-hz { display: none; }
   .cx-id { width: auto; padding-right: 14px; }
   .cx-id-en { display: none; }
@@ -4087,13 +4196,13 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
   #mp-app[data-cx="1"] .cx-np-clock .mpc-time { font-size: 32px; }
   html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay { height: clamp(110px, calc(100vh - 540px), 30vh); }
   .cx-tl-k { display: none; }
-  .cx-eq-bars { display: none; }
-  .cx-sys .cx-st { min-width: 0; }
+  .cx-eq-adj { display: none; }
   .cx-ws-head .cx-rule ~ * { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #mp-app[data-cx="1"] :is(.cx-disc-plat, .cx-disc-words, .cx-bars i, .cx-st-lamp) { animation: none !important; }
+  #mp-app[data-cx="1"] .cx-disc-words,
+  #mp-app[data-cx="1"] .cx-disc-ticks::after { animation: none !important; }
 }
 
 /* ==== the cyberpunk themes, in the terminal ====

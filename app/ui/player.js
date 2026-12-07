@@ -7874,6 +7874,7 @@ var ACT = {
   cxeq: function () { cxEqToggle(); },                   // (the terminal's equalizer)
   cxeqprev: function () { cxEqStep(-1); },
   cxeqnext: function () { cxEqStep(1); },
+  cxeqset: function () { cxEqp(ui.cxEqp.hidden); },     // (its panel: the bands and the presets)
   // recommendations (see "Recommendations")
   suggest: function () { if (SG.open) sgClose(); else sgOpen(); },
   sgclose: function () { sgClose(); },
@@ -8084,17 +8085,19 @@ function setOnTop(on) {
 // The terminal (音響端末)
 // A second face for the full player, laid out like the screen of a cyberdeck:
 //   - the top strip becomes a system bar: the song line runs along it as a
-//     ticker, beside live readouts (state, signal, tempo, the time of day)
+//     ticker, then the search, then the song's tempo and the equalizer
 //   - a rail of function keys down the left: the library column, the
 //     lyrics, the visualizer, the queue, themes, Apple Music, compact
 //   - the library's directory, then the library itself, in the middle
-//   - the "now playing" column on the right: the cover on a spinning data
-//     disc ringed by the song's progress, the names (decoded when the song
-//     changes), the clock and the keys; under them the panels that are on
-//     (visualizer, lyrics, queue), as in the classic layout - one takes
-//     the room under the deck; for two or three the deck folds up
+//   - the "now playing" column on the right: the cover on a data disc (it
+//     turns only while a song loads) ringed by the song's progress, the names
+//     (decoded when the song changes), the clock and the keys; under them the
+//     panels that are on (visualizer, lyrics, queue), as in the classic
+//     layout - one takes the room under the deck; for two or three the deck
+//     folds up
 //   - the song's timeline along the bottom
-//   - at the right end of the top bar, the equalizer (Mac)
+//   - at the right end of the top bar, the song's tempo and the equalizer
+//     (Mac), whose bands open in a panel under it
 // Nothing is built twice: the classic deck's parts are moved into these
 // places while the terminal is on (cxMount) and put back after (cxUnmount),
 // so every key and display keeps working the way it always has. The compact
@@ -8116,9 +8119,9 @@ var CX = {
   glitchTimer: 0,
   gl: 0,
   dir: false,             // the directory slid out over the middle (narrow windows)
+  spin: null,             // the disc's turn while a song loads, or its slowing down after (an animation)
   tick: 0
 };
-var CX_STATE = { play: 'PLAYING', pause: 'PAUSED', stop: 'STANDBY', load: 'LOADING' };
 // what the names run through while they are decoded
 var CX_GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝABCDEFGHJKLMNPRSTVXYZ0123456789#$%&*+=<>/';
 
@@ -8171,17 +8174,8 @@ function cxBuild() {
     h('b', { class: 'cx-id-jp', lang: 'ja', text: '音響端末' }),
     h('span', { class: 'cx-id-en' }, h('span', { text: 'MUSIC//PLAYER' }), h('small', { text: 'TERMINAL MP-77' })));
   ui.cxTick = h('div', { class: 'cx-tick cx-only' }, h('span', { class: 'cx-tick-tag', 'aria-hidden': 'true', text: 'NOW' }));
-  ui.cxStTx = h('span', { class: 'cx-st-tx', text: CX_STATE.stop });
-  ui.cxBpm = h('b', { text: '---' });
-  ui.cxTod = h('b', { class: 'cx-tod', text: '--:--:--' });
-  ui.cxSys = h('div', { class: 'cx-sys cx-only', 'aria-hidden': 'true' },
-    h('span', { class: 'cx-rd cx-st' }, h('i', { class: 'cx-st-lamp' }), ui.cxStTx),
-    h('span', { class: 'cx-rd cx-sig' }, h('span', { text: 'SIG' }), h('span', { class: 'cx-bars' }, h('i'), h('i'), h('i'), h('i'), h('i'))),
-    h('span', { class: 'cx-rd' }, h('span', { text: 'BPM' }), ui.cxBpm),
-    h('span', { class: 'cx-rd' }, h('span', { text: 'LOC' }), ui.cxTod));
   strip.insertBefore(ui.cxId, strip.querySelector('.mp-grip'));
   strip.insertBefore(ui.cxTick, search);
-  strip.insertBefore(ui.cxSys, search.nextSibling);
 
   // ---- the rail of function keys ----
   ui.cxFk = {
@@ -8204,19 +8198,33 @@ function cxBuild() {
   CX.mq = window.matchMedia ? window.matchMedia('(max-width: 1059px)') : null;
   if (CX.mq && CX.mq.addEventListener) CX.mq.addEventListener('change', function () { if (!cxNarrow()) cxDir(false); cxPanels(); });
 
-  // ---- the equalizer, at the right end of the bar (Mac: the app shapes the sound) ----
+  // ---- at the right end of the bar: the song's tempo, then the equalizer
+  //      (Mac: the app shapes the sound). Its little bars and its preset
+  //      open a panel under it, to set the bands by hand ----
+  ui.cxBpm = h('b', { text: '---' });
   ui.cxEqBars = [];
   var eqBars = h('span', { class: 'cx-eq-bars', 'aria-hidden': 'true' }), b;
   for (b = 0; b < 10; b++) { ui.cxEqBars.push(h('i')); eqBars.appendChild(ui.cxEqBars[b]); }
-  ui.cxEqName = h('b', { class: 'cx-eq-name', text: 'FLAT' });
-  ui.cxEqKey = h('button', { class: 'cx-eq-on', type: 'button', 'data-act': 'cxeq', 'aria-pressed': 'false', title: 'Equalizer on or off (the bands: Settings, F6)' },
+  ui.cxEqAdj = h('button', { class: 'cx-eq-adj', type: 'button', 'data-act': 'cxeqset', 'aria-expanded': 'false',
+    title: 'Set the bands', 'aria-label': 'Equalizer bands' }, eqBars);
+  ui.cxEqName = h('button', { class: 'cx-eq-name', type: 'button', 'data-act': 'cxeqset', 'aria-expanded': 'false',
+    title: 'The presets, and the bands', text: 'FLAT' });
+  ui.cxEqKey = h('button', { class: 'cx-eq-on', type: 'button', 'data-act': 'cxeq', 'aria-pressed': 'false', title: 'Equalizer on or off' },
     h('i', { class: 'mp-led' }), h('span', { text: 'EQ' }));
-  ui.cxEq = h('div', { class: 'cx-eq cx-only', hidden: true, 'data-on': '0' },
-    ui.cxEqKey, eqBars,
+  ui.cxEq = h('div', { class: 'cx-eq cx-only', 'data-on': '0', 'data-eq': '0' },
+    h('span', { class: 'cx-eq-bpm', title: 'The song\'s tempo, in beats a minute' }, h('span', { text: 'BPM' }), ui.cxBpm),
+    ui.cxEqKey, ui.cxEqAdj,
     h('button', { class: 'cx-eq-step', type: 'button', 'data-act': 'cxeqprev', title: 'Previous preset', 'aria-label': 'Previous preset', text: '‹' }),
     ui.cxEqName,
     h('button', { class: 'cx-eq-step', type: 'button', 'data-act': 'cxeqnext', title: 'Next preset', 'aria-label': 'Next preset', text: '›' }));
   strip.appendChild(ui.cxEq);
+  strip.appendChild(cxEqpBuild());
+  // (the panel closes when anything else is pressed; its own keys open and close it)
+  window.addEventListener('pointerdown', function (e) {
+    if (ui.cxEqp.hidden || ui.cxEqp.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('[data-act="cxeqset"]')) return;
+    cxEqp(false);
+  }, true);
 
   // ---- the directory: a readout of what the library holds, under the playlists ----
   ui.cxStats = {};
@@ -8248,7 +8256,7 @@ function cxBuild() {
     h('i', { class: 'cx-disc-ticks' }),
     h('i', { class: 'cx-disc-prog' }),
     cxRingSvg(),
-    h('div', { class: 'cx-disc-plat' }, ui.cxArt, h('i', { class: 'cx-disc-grooves' })),
+    ui.cxPlat = h('div', { class: 'cx-disc-plat' }, ui.cxArt, h('i', { class: 'cx-disc-grooves' })),
     h('i', { class: 'cx-disc-sheen' }),
     h('i', { class: 'cx-disc-hub' }),
     h('span', { class: 'cx-disc-l cx-l-tl', text: 'DISC-A' }),
@@ -8330,6 +8338,8 @@ function cxMount() {
 function cxUnmount() {
   var i, x;
   cxDir(false);
+  cxEqp(false);
+  if (CX.spin) { CX.spin.cancel(); CX.spin = null; }
   CX.on = false;
   cxStopDecode(ui.cxTitle);
   cxStopDecode(ui.cxArtist);
@@ -8381,7 +8391,8 @@ function cxPanels() {
 }
 
 // The equalizer at the right end of the bar: on or off, the ten bands as
-// little bars, and the preset (CUSTOM when the bands were set by hand).
+// little bars, and the preset (CUSTOM when the bands were set by hand). Where
+// the app cannot shape the sound (Windows), only the tempo shows there.
 function cxEqIndex() {
   var i, p;
   for (i = 0; i < EQ_PRESETS.length; i++) {
@@ -8393,9 +8404,11 @@ function cxEqIndex() {
 function cxEq() {
   if (!ui.cxEq) return;
   var ok = eqOk(), i, n, v;
-  if (ui.cxEq.hidden === ok) ui.cxEq.hidden = !ok;
+  setAttr(ui.cxEq, 'data-eq', ok ? '1' : '0');
+  if (!ok) cxEqp(false);
   if (!ok || !CX.on) return;
   setAttr(ui.cxEq, 'data-on', S.eqOn ? '1' : '0');
+  setAttr(ui.cxEqKey, 'data-on', S.eqOn ? '1' : '0');          // (its lamp)
   setAttr(ui.cxEqKey, 'aria-pressed', S.eqOn ? 'true' : 'false');
   for (i = 0; i < 10; i++) {
     v = ((eqDb(S.eqG[i]) + 12) / 24).toFixed(3);       // -12..+12 dB: an empty bar to a full one
@@ -8403,6 +8416,7 @@ function cxEq() {
   }
   n = cxEqIndex();
   cxSet(ui.cxEqName, 'eqn', n < 0 ? 'CUSTOM' : EQ_PRESETS[n][0]);
+  if (!ui.cxEqp.hidden) cxEqpSync();
 }
 function cxEqToggle() {
   S.eqOn = !S.eqOn;
@@ -8415,6 +8429,96 @@ function cxEqStep(d) {
   eqPreset(n);
   syncPanel();
   cxEq();
+}
+
+// The equalizer's panel, under the bar: the preamp and the ten bands as
+// faders (the same settings as Settings → EQUALIZER), and the presets.
+// Moving a fader or picking a preset here switches the equalizer on, so the
+// change is heard.
+function cxEqpBuild() {
+  var faders = h('div', { class: 'cx-eqp-faders' }), keys = h('div', { class: 'cx-eqp-keys' }), i, r, v;
+  faders.appendChild(h('div', { class: 'cx-eqp-scale', 'aria-hidden': 'true' },
+    h('span', { text: '+12' }), h('span', { text: '0' }), h('span', { text: '-12' })));
+  ui.cxEqpIn = [];
+  for (i = -1; i < 10; i++) {
+    r = h('input', { class: 'cx-eqp-range', type: 'range', min: '-12', max: '12', step: '1', 'data-eq': String(i),
+      'aria-label': i < 0 ? 'Preamp, decibels' : EQ_F[i] + ' hertz, decibels', title: 'Double-click: back to 0' });
+    v = h('span', { class: 'cx-eqp-v' });
+    ui.cxEqpIn.push({ r: r, v: v });
+    faders.appendChild(h('label', { class: 'cx-eqp-band' + (i < 0 ? ' cx-eqp-pre' : '') }, v, r,
+      h('span', { class: 'cx-eqp-f', text: i < 0 ? 'PRE' : EQ_F[i] })));
+  }
+  EQ_PRESETS.forEach(function (p, n) {
+    keys.appendChild(h('button', { class: 'mp-key', type: 'button', 'data-eqp': String(n), 'aria-pressed': 'false',
+      title: p[0] === 'FLAT' ? 'Every band back to 0' : 'Set the bands for ' + p[0].toLowerCase(), text: p[0] }));
+  });
+  ui.cxEqpOn = h('button', { class: 'cx-eqp-on', type: 'button', 'data-act': 'cxeq', role: 'switch', 'aria-checked': 'false', 'data-on': '0',
+    title: 'Equalizer on or off' }, h('i', { class: 'mp-led' }), h('span', { text: 'OFF' }));
+  ui.cxEqpSay = h('div', { class: 'cx-eqp-say', role: 'status', hidden: true });
+  ui.cxEqp = h('div', { class: 'cx-eqp cx-only', role: 'dialog', 'aria-label': 'Equalizer', hidden: true, 'data-on': '0' },
+    h('div', { class: 'cx-eqp-in' },
+      h('div', { class: 'cx-eqp-head' }, h('span', { class: 'cx-lbl', text: 'EQUALIZER' }), jp('イコライザー'),
+        h('span', { class: 'cx-rule' }), h('span', { class: 'cx-eqp-db', text: 'dB' }), ui.cxEqpOn),
+      faders, keys, ui.cxEqpSay));
+  faders.addEventListener('input', function (e) {
+    var r = e.target.closest && e.target.closest('[data-eq]');
+    if (r) cxEqpSet(+r.getAttribute('data-eq'), r.value);
+  });
+  faders.addEventListener('dblclick', function (e) {
+    var r = e.target.closest && e.target.closest('[data-eq]');
+    if (r) cxEqpSet(+r.getAttribute('data-eq'), 0);
+  });
+  keys.addEventListener('click', function (e) {
+    var k = e.target.closest && e.target.closest('[data-eqp]');
+    if (!k) return;
+    if (e.detail > 0) k.blur();
+    eqPreset(+k.getAttribute('data-eqp'));
+    cxEqpOn();
+  });
+  return ui.cxEqp;
+}
+function cxEqp(open) {
+  if (!ui.cxEqp) return;
+  open = !!open && CX.on && eqOk();
+  if (ui.cxEqp.hidden === !open) return;
+  ui.cxEqp.hidden = !open;
+  setAttr(ui.cxEq, 'data-open', open ? '1' : '0');
+  setAttr(ui.cxEqAdj, 'aria-expanded', open ? 'true' : 'false');
+  setAttr(ui.cxEqName, 'aria-expanded', open ? 'true' : 'false');
+  if (open) cxEqpSync();
+}
+// a fader moved (i: -1 the preamp, 0 to 9 the bands)
+function cxEqpSet(i, val) {
+  val = eqDb(val);
+  if (i < 0) S.eqPre = val; else S.eqG[i] = val;
+  eqStore();
+  eqSync();
+  eqSend();
+  cxEqpOn();
+}
+// (after a change here: on, if it was off, so the change is heard)
+function cxEqpOn() {
+  if (S.eqOn) cxEq();
+  else cxEqToggle();
+}
+function cxEqpSync() {
+  var n = cxEqIndex(), keys = ui.cxEqp.querySelectorAll('[data-eqp]'), say = eqStatusText(), i, x, val;
+  setAttr(ui.cxEqp, 'data-on', S.eqOn ? '1' : '0');
+  setAttr(ui.cxEqpOn, 'data-on', S.eqOn ? '1' : '0');
+  setAttr(ui.cxEqpOn, 'aria-checked', S.eqOn ? 'true' : 'false');
+  cxSet(ui.cxEqpOn.lastChild, 'eqpon', S.eqOn ? 'ON' : 'OFF');
+  for (i = 0; i < ui.cxEqpIn.length; i++) {
+    x = ui.cxEqpIn[i];
+    val = i === 0 ? eqDb(S.eqPre) : eqDb(S.eqG[i - 1]);
+    if (+x.r.value !== val) x.r.value = String(val);
+    x.r.style.setProperty('--lv', ((val + 12) / 24).toFixed(3));
+    x.v.textContent = (val > 0 ? '+' : '') + val;
+    setAttr(x.v, 'data-s', val > 0 ? '1' : val < 0 ? '-1' : '0');
+  }
+  for (i = 0; i < keys.length; i++) setAttr(keys[i], 'aria-pressed', +keys[i].getAttribute('data-eqp') === n ? 'true' : 'false');
+  if (ui.cxEqpSay.textContent !== say) ui.cxEqpSay.textContent = say;
+  ui.cxEqpSay.hidden = !say;
+  setAttr(ui.cxEqpSay, 'data-kind', AU.tapState === 'on' ? 'ok' : 'warn');
 }
 
 // A new song (refreshItem): the disc, the words around it, the names.
@@ -8462,9 +8566,40 @@ function cxTime(t, d, idle) {
   if (ui.cxThumb && CX.txt.thumb !== tag) { CX.txt.thumb = tag; ui.cxThumb.setAttribute('data-t', tag); }
 }
 
+// The disc turns only while a song loads (MusicKit says loading, waiting,
+// stalled or seeking), as a drive spins to read one. When the song plays it
+// slows to a stop the right way up, so the cover holds still while it plays.
+// (A moment's loading, such as a quick seek, does not set it going. The sweep
+// round the ticks runs while it loads too: player.css.)
+var CX_TURN = 1300;                       // ms a turn, while a song loads
 function cxState() {
   if (!CX.on) return;
-  cxSet(ui.cxStTx, 'st', CX_STATE[S.state] || '');
+  cxSpin(S.state === 'load' && !cxCalm());
+}
+function cxSpin(want) {
+  var el = ui.cxPlat, a = CX.spin, at, left;
+  if (a && a.playState === 'finished') a = CX.spin = null;          // (it came to a stop)
+  if (!el || !el.animate || want === !!(a && a.cxTurn)) return;
+  at = a ? cxAngle(el) : 0;
+  if (a) a.cancel();
+  CX.spin = null;
+  if (want) {
+    CX.spin = el.animate([{ transform: 'rotate(' + at + 'deg)' }, { transform: 'rotate(' + (at + 360) + 'deg)' }],
+      { duration: CX_TURN, iterations: Infinity, delay: a ? 0 : 150 });
+    CX.spin.cxTurn = true;
+  } else if (a && a.cxTurn && at > 1 && at < 359 && !cxCalm()) {
+    // the rest of the turn (and one more, if that is too little to stop in),
+    // setting off at the speed it turned at and slowing to a stop
+    left = 360 - at;
+    if (left < 45) left += 360;
+    CX.spin = el.animate([{ transform: 'rotate(' + at + 'deg)' }, { transform: 'rotate(' + (at + left) + 'deg)' }],
+      { duration: 1.5 * left / 360 * CX_TURN, easing: 'cubic-bezier(.25, .375, .6, 1)' });
+  }
+}
+// how far round the disc is now, in degrees (0 to 360)
+function cxAngle(el) {
+  var m = /^matrix\(([^,]+),\s*([^,]+)/.exec(getComputedStyle(el).transform || '');
+  return m ? (Math.atan2(+m[2], +m[1]) * 180 / Math.PI + 360) % 360 : 0;
 }
 
 // the tempo and the place in the queue, as the chips show them
@@ -8476,11 +8611,9 @@ function cxTrk() {
   cxSet(ui.cxTrk, 'trk', (ui.chipPos.textContent || '').replace('TRACK', 'TRK'));
 }
 
-// every second (the safety net): the time of day
+// every second (the safety net): the tempo, the place in the queue, the equalizer
 function cxSecond() {
   if (!CX.on || !S.seen) return;
-  var d = new Date();
-  cxSet(ui.cxTod, 'tod', pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()));
   cxTrk();
   cxEq();
   if (++CX.tick % 5 === 1) cxStats();
@@ -9385,6 +9518,7 @@ function onKey(e) {
     if (menuOpen()) { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(); return; }
     if (S.panelOpen) { e.preventDefault(); e.stopImmediatePropagation(); closePanel(); return; }
     if (ui.vzMenu && !ui.vzMenu.hidden) { e.preventDefault(); e.stopImmediatePropagation(); vzMenu(false); return; }
+    if (ui.cxEqp && !ui.cxEqp.hidden) { e.preventDefault(); e.stopImmediatePropagation(); cxEqp(false); return; }
     if (S.vizBig) { e.preventDefault(); e.stopImmediatePropagation(); setVizBig(false); return; }
     if (SG.open && S.mode !== 'apple') { e.preventDefault(); e.stopImmediatePropagation(); sgClose(); return; }
     if (S.mode === 'full' && t === ui.search) {

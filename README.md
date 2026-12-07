@@ -11,8 +11,8 @@ Looking for Spotify and SoundCloud? The same player for those is [Stream Player]
 - **Two layouts.** The full player opens as **the terminal** (音響端末, V2), laid out like a cyberdeck:
   - a rail of function keys down the left: F1 folds the library away, F2 to F4 switch the lyrics, visualizer and queue, F5 fills the window with the visualizer, F6 opens themes and settings, F7 Apple Music's own pages, F8 the compact player
   - the library in the middle
-  - the song playing on the right, on a spinning data disc, with the clock and the keys, and the visualizer, lyrics and queue under them
-  - a ticker, search, readouts and (Mac) the equalizer along the top, and the timeline along the bottom
+  - the song playing on the right, on a data disc that turns while a song loads, with the clock and the keys, and the visualizer, lyrics and queue under them
+  - a ticker, search, the song's BPM and (Mac) the equalizer along the top, and the timeline along the bottom. Click the equalizer's little bars to set its bands
   - a short start-up sequence when it opens (you can switch it off)
   - in a small window the library becomes a drawer and the song a bar along the top
 
@@ -28,7 +28,7 @@ Looking for Spotify and SoundCloud? The same player for those is [Stream Player]
 - **22 colour themes**, including four cyberpunk ones with details of their own: Terminal, VFD (aqua glass, amber lamps), Hazard (yellow frames, hazard stripes, split-colour titles) and Neon Noir (neon frames, chrome titles). In V1 they dress the classic layout as a cyberdeck. Also Hatsune Miku, Kasane Teto and Ado, and an **Album cover** theme that takes its colours from the cover of the song playing and glides to the next song's, with the cover itself, blurred, behind the player.
 - **Themes of your own:** pick every colour, the lettering (a few fonts every computer has, or a font file of your own), and pictures: a photo, a moving GIF or a short video behind the whole player, and one of its own for each part if you like (the compact player, the top with the deck, the library, the list, the lyrics, the queue), picked on a little map of the player. Drag on a picture to choose which part of it shows, scroll to zoom; fill, fit, stretch or tile it, mirror it, and set its tint, blur, brightness, colour strength and how see-through the displays over it are. EXPORT saves a theme as one `.mpskin` file, pictures and font included, and IMPORT opens it on your other computer, Windows or Mac.
 - **While you play something else:** a small "now playing" card slides into a corner of the screen when the song changes, over whatever is in front: on Windows including a game set to windowed fullscreen, on a Mac including a full-screen app. And, if you switch it on, the song shows on your Discord profile (see [Discord](#discord)).
-- **Equalizer** (Mac): ten bands and a preamp, with presets (rock, pop, dance, bass, treble, vocal, classical), under THEMES. It shapes the music on its way to the speakers, using the same listening the visualizer uses. Windows can't offer it: the app only hears what WebView2 plays and can't change it.
+- **Equalizer** (Mac): ten bands and a preamp, with presets (rock, pop, dance, bass, treble, vocal, classical), under THEMES. In the terminal, its bars at the top open the same bands as faders. It shapes the music on its way to the speakers, using the same listening the visualizer uses. Windows can't offer it: the app only hears what WebView2 plays and can't change it.
 - **Compact player** (Ctrl+M) that can stay above everything: on Windows including fullscreen browsers and games in windowed fullscreen, on a Mac in a small window of its own that floats above every app.
 
 ## Run it on Windows
