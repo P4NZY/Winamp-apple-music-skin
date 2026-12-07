@@ -43,6 +43,13 @@ var THEMES = [
   { id: 'vfd',       name: 'VFD',       jp: '蛍光管',     shellA: '#1b2023', shellB: '#0b0e10', shellText: '#a9bcb8', lit: '#ffb547', lcdBg: '#030807', lcdFg: '#43ffd2' },
   { id: 'hazard',    name: 'Hazard',    jp: '警告',       shellA: '#161616', shellB: '#070707', shellText: '#d8d3b0', lit: '#f3e600', lcdBg: '#07090a', lcdFg: '#2ee6f0' },
   { id: 'noir',      name: 'Neon Noir', jp: 'ノワール',   shellA: '#1a1240', shellB: '#0a0720', shellText: '#c8bff2', lit: '#ff3fd8', lcdBg: '#070519', lcdFg: '#6af0ff' },
+  // the Aero themes (AERO_THEMES; see "Aero" in player.css): glass over pixel art, after the
+  // Vocaloid desktops of 2007 - teal and pink over a city with a song strung across its sky /
+  // a pastel summer, soda and a wind bell over the sea / a nightcore night of neon and a moon
+  // (vz: the visualizer's two colours, on its dark screen)
+  { id: 'vocalo',    name: 'Vocalo',    jp: 'ボカロ',     shellA: '#e9fbf8', shellB: '#9fe0d8', shellText: '#17393d', lit: '#19b3aa', lcdBg: '#f2fffd', lcdFg: '#0b7d79', vz: ['#39c5bb', '#ff5fa2'] },
+  { id: 'ramune',    name: 'Ramune',    jp: 'ラムネ',     shellA: '#f2fbff', shellB: '#bfe6f5', shellText: '#2b4a66', lit: '#3aaee0', lcdBg: '#fbfeff', lcdFg: '#1a7fb5', vz: ['#5cc8f0', '#ff8fc0'] },
+  { id: 'nightcore', name: 'Nightcore', jp: 'ナイトコア', shellA: '#2a0f55', shellB: '#0e0426', shellText: '#f4eaff', lit: '#ff4fd2', lcdBg: '#0a0220', lcdFg: '#3de8ff', vz: ['#3de8ff', '#ff4fd2'] },
   { id: 'midnight',  name: 'Midnight',  jp: '真夜中',     shellA: '#263145', shellB: '#141a27', shellText: '#cfdaec', lit: '#5aa9ff', lcdBg: '#050a12', lcdFg: '#7cc4ff' },
   { id: 'classic',   name: 'Classic',   jp: 'クラシック', shellA: '#4b5066', shellB: '#2a2d3d', shellText: '#dde1ee', lit: '#f5b301', lcdBg: '#020403', lcdFg: '#27e06f' },
   { id: 'graphite',  name: 'Graphite',  jp: '黒鉛',       shellA: '#3c3c40', shellB: '#222224', shellText: '#dcdcde', lit: '#ededf0', lcdBg: '#0a0a0a', lcdFg: '#e9e9ea' },
@@ -67,6 +74,12 @@ var THEMES = [
 // it; with V1 on (the classic layout), they dress the classic player as a
 // cyberdeck: html[data-cp] (applyTheme), styled in player.css "V1".
 var CP_THEMES = { terminal: 1, vfd: 1, hazard: 1, noir: 1 };
+// The Aero themes: glass panels over pixel art, glossy keys, a pixel font
+// (html[data-aero], styled in player.css "Aero"). In the terminal the names no
+// longer decode: when the song changes, bubbles, notes and hearts rise from the
+// disc and a few comments fly over it, and it starts with a welcome, not a boot.
+var AERO_THEMES = { vocalo: 1, ramune: 1, nightcore: 1 };
+function aeroOn() { return AERO_THEMES[themeNow().id] === 1; }
 
 // Japanese readings shown beside Apple's sidebar entries (matched by label).
 var JP_NAV = {
@@ -322,6 +335,7 @@ function applyTheme() {
   var ownFont = (own && own[8] ? 'l' : '') + (own && own[9] ? 'u' : '');
   // V1 (the classic layout) with a cyberpunk theme: the classic player dressed as a cyberdeck
   var cp = !S.cx && CP_THEMES[t.id] === 1 ? '1' : '';
+  var aero = AERO_THEMES[t.id] === 1 ? '1' : '';
   // the page's <html>, and the floating compact player's (Mac) when it is open
   [document.documentElement, FLOAT.win && FLOAT.win.document.documentElement].forEach(function (root) {
     if (!root) return;
@@ -337,6 +351,11 @@ function applyTheme() {
       if (cp) root.setAttribute('data-cp', cp); else root.removeAttribute('data-cp');
       // (its lettering is narrower or wider: the clock is fitted again)
       if (root === document.documentElement) setTimeout(fitClock, 0);
+    }
+    if ((root.getAttribute('data-aero') || '') !== aero) {
+      if (aero) root.setAttribute('data-aero', aero); else root.removeAttribute('data-aero');
+      // (the clock's lettering changes; the names are written again in the new manner)
+      if (root === document.documentElement) setTimeout(function () { fitClock(); CX.key = null; refreshItem(); }, 0);
     }
     if (root.__mpOwn !== sig || (sig && !root.style.getPropertyValue('--mp-shell-a'))) {
       OWN_VARS.forEach(function (name, i) { if (own && own[i]) root.style.setProperty(name, own[i]); else root.style.removeProperty(name); });
@@ -4519,9 +4538,9 @@ function vzVisible() { return !!ui.vzPanel && S.showViz && deckShown() && S.seen
 function vzKick() { if (!VZ.raf && vzVisible()) VZ.raf = nextFrame(vzFrame); }
 
 function vzColors() {
-  var t = themeNow(), a = hexToRgb(t.lcdFg), b = hexToRgb(t.lit);
+  var t = themeNow(), a = hexToRgb(t.vz ? t.vz[0] : t.lcdFg), b = hexToRgb(t.vz ? t.vz[1] : t.lit);
   // a very dark lamp colour (some themes) would vanish on a black picture
-  if (isDark(t.lit)) b = hexToRgb(t.lcdFg).map(function (v) { return Math.min(255, v + 60); });
+  if (!t.vz && isDark(t.lit)) b = hexToRgb(t.lcdFg).map(function (v) { return Math.min(255, v + 60); });
   VZ.c1 = [a[0] / 255, a[1] / 255, a[2] / 255];
   VZ.c2 = [b[0] / 255, b[1] / 255, b[2] / 255];
 }
@@ -8117,6 +8136,7 @@ var CX = {
   bootAsk: false,         // the terminal was just switched on: show the sequence again
   bootTimer: 0,
   glitchTimer: 0,
+  sayTimer: 0,
   gl: 0,
   dir: false,             // the directory slid out over the middle (narrow windows)
   spin: null,             // the disc's turn while a song loads, or its slowing down after (an animation)
@@ -8260,7 +8280,7 @@ function cxBuild() {
     h('i', { class: 'cx-disc-sheen' }),
     h('i', { class: 'cx-disc-hub' }),
     h('span', { class: 'cx-disc-l cx-l-tl', text: 'DISC-A' }),
-    ui.cxPct, ui.cxDiscBpm, ui.cxRem);
+    ui.cxPct, ui.cxDiscBpm, ui.cxRem, aeroBubbles());
   ui.cxTitle = h('div', { class: 'cx-np-title' });
   ui.cxArtist = h('div', { class: 'cx-np-artist' });
   ui.cxMeta = h('div', { class: 'cx-np-meta' });       // the album and the chips (moved in)
@@ -8268,9 +8288,10 @@ function cxBuild() {
   ui.cxCtl = h('div', { class: 'cx-np-ctl' });         // the keys, the switches, the volume (moved in)
   ui.cxTrk = h('span', { class: 'cx-np-trk' });
   ui.cxBay = h('div', { class: 'cx-np-bay' });         // the visualizer, the lyrics, the queue (moved in)
+  ui.cxSay = h('div', { class: 'ae-say', 'aria-hidden': 'true' });   // (Aero) comments over the disc: aeroSay
   ui.cxNpTop = h('div', { class: 'cx-np-top' },
     h('div', { class: 'cx-np-head' }, h('span', { class: 'cx-lbl', text: 'NOW PLAYING' }), jp('再生中'), h('span', { class: 'cx-rule' }), ui.cxTrk),
-    ui.cxDisc,
+    ui.cxDisc, ui.cxSay,
     h('div', { class: 'cx-np-names' }, ui.cxTitle, ui.cxArtist),
     ui.cxMeta, ui.cxClock, ui.cxCtl);
   ui.cxNpTop.addEventListener('click', onActClick);
@@ -8291,6 +8312,39 @@ function cxBuild() {
   ui.app.appendChild(ui.cxWs);
   ui.app.appendChild(ui.cxNp);
   ui.app.appendChild(ui.cxTl);
+}
+
+// The bubbles that rise from the disc when the song changes (the Aero
+// themes: player.css "Aero"; in the other themes they are not shown). Each
+// has its own place, size, drift and moment, so they never rise as one.
+function aeroBubbles() {
+  var box = h('div', { class: 'ae-fx', 'aria-hidden': 'true' }), i, x, sz;
+  for (i = 0; i < 16; i++) {
+    x = (i * 37 + 11) % 100;                      // spread across, in no obvious order
+    sz = 7 + ((i * 53) % 19);
+    box.appendChild(h('i', { style: '--x:' + x + '%;--s:' + sz + 'px;--d:' + ((i * 71) % 520) + 'ms;' +
+      '--t:' + (1500 + (i * 97) % 900) + 'ms;--w:' + (((i * 29) % 41) - 20) + 'px' }));
+  }
+  return box;
+}
+
+// (Aero) When the song changes, a few comments fly once across the disc from
+// right to left, as viewers' comments cross a video on Nico Nico Douga. Four
+// of these, picked at random, each on its own line and at its own moment.
+var AERO_SAY = ['8888888', '神曲', 'きたー！', 'かわいい', '♪♪♪', 'wwww', 'エモい', '最高！', 'ここ好き',
+  '好き♥', 'リピート確定', 'うぽつ', '鳥肌', 'ｷﾀ━━(ﾟ∀ﾟ)━━!!', '神', '名曲', 'いい曲', '耳が幸せ'];
+function aeroSay() {
+  var box = ui.cxSay, pick = AERO_SAY.slice(), i, k, txt;
+  if (!box) return;
+  box.textContent = '';
+  clearTimeout(CX.sayTimer);
+  for (i = 0; i < 4; i++) {
+    k = Math.floor(Math.random() * pick.length);
+    txt = pick.splice(k, 1)[0];
+    box.appendChild(h('span', { text: txt, style: '--y:' + (4 + i * 22 + Math.floor(Math.random() * 10)) + '%;' +
+      '--d:' + (i * 240 + Math.floor(Math.random() * 260)) + 'ms;--t:' + (3000 + Math.floor(Math.random() * 900)) + 'ms' }));
+  }
+  CX.sayTimer = setTimeout(function () { box.textContent = ''; }, 5000);
 }
 
 // On or off, as the setting and the face ask (the compact player keeps its own layout).
@@ -8344,6 +8398,8 @@ function cxUnmount() {
   cxStopDecode(ui.cxTitle);
   cxStopDecode(ui.cxArtist);
   clearTimeout(CX.glitchTimer);
+  clearTimeout(CX.sayTimer);
+  if (ui.cxSay) ui.cxSay.textContent = '';
   cxBootEnd(true);
   for (i = CX.home.length - 1; i >= 0; i--) {
     x = CX.home[i];
@@ -8528,8 +8584,9 @@ function cxItem(it, info) {
   if (key !== CX.key) {
     var first = CX.key === null, art = it && info.art ? artUrl(info.art, 360) : '';
     CX.key = key;
-    cxDecode(ui.cxTitle, it ? info.title : 'NO SIGNAL', first);
-    cxDecode(ui.cxArtist, it ? (info.artist || 'UNKNOWN ARTIST') : 'PICK A SONG OR A PLAYLIST', first);
+    var ae = aeroOn();
+    cxDecode(ui.cxTitle, it ? info.title : ae ? 'Nothing playing' : 'NO SIGNAL', first);
+    cxDecode(ui.cxArtist, it ? (info.artist || (ae ? 'Unknown artist' : 'UNKNOWN ARTIST')) : ae ? 'Pick a song or a playlist' : 'PICK A SONG OR A PLAYLIST', first);
     if (art) { if (ui.cxArt.getAttribute('src') !== art) ui.cxArt.setAttribute('src', art); }
     else ui.cxArt.removeAttribute('src');
     ui.cxDisc.setAttribute('data-empty', art ? '0' : '1');
@@ -8646,7 +8703,8 @@ function cxDir(on) {
 function cxDecode(el, text, now) {
   cxStopDecode(el);
   el.title = text;
-  if (now || !S.seen || cxCalm() || !text) { el.textContent = text; return; }
+  // (the Aero themes: the name is simply there; bubbles mark the change)
+  if (now || !S.seen || cxCalm() || !text || aeroOn()) { el.textContent = text; return; }
   var n = text.length, dur = Math.min(950, 300 + n * 24), t0 = performance.now(), job = { dead: false };
   el.__cx = job;
   (function step() {
@@ -8673,7 +8731,9 @@ function cxGlitch() {
   CX.gl = CX.gl === 1 ? 2 : 1;                   // (two names, so it starts over each time)
   ui.cxNp.setAttribute('data-glitch', String(CX.gl));
   clearTimeout(CX.glitchTimer);
-  CX.glitchTimer = setTimeout(function () { ui.cxNp.removeAttribute('data-glitch'); }, 700);
+  // (the Aero themes' bubbles take longer to rise than the glitch lasts)
+  CX.glitchTimer = setTimeout(function () { ui.cxNp.removeAttribute('data-glitch'); }, aeroOn() ? 2800 : 700);
+  if (aeroOn()) aeroSay();
 }
 
 // The start-up sequence: as the player starts (or the terminal is switched
@@ -8687,6 +8747,19 @@ function cxBoot() {
   if (!S.cxBoot || !S.seen || document.hidden || cxCalm()) return;
   if (!ask && performance.now() > 20000) return;           // only as the player starts
   cxBootEnd(true);
+  if (aeroOn()) {
+    // the Aero themes: a welcome, as a 2007 desktop gave - a glass orb that
+    // lights up over the sky, then the player
+    ui.cxBoot = h('div', { class: 'ae-boot', 'aria-hidden': 'true' },
+      h('div', { class: 'ae-boot-in' },
+        h('i', { class: 'ae-boot-orb' }, svg(I.play)),
+        h('b', { class: 'ae-boot-hi', text: 'Welcome' }),
+        h('span', { class: 'ae-boot-jp', lang: 'ja', text: 'ようこそ' })));
+    ui.cxBoot.addEventListener('pointerdown', function () { cxBootEnd(false); });
+    ui.app.appendChild(ui.cxBoot);
+    CX.bootTimer = setTimeout(function () { cxBootEnd(false); }, 1500);
+    return;
+  }
   var pls = navPlItems().length, lines = [
     ['MP-77 SONIC TERMINAL', 'BIOS 4.2'],
     ['MEMORY', '65536K OK'],
