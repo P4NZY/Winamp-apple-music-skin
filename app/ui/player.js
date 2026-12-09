@@ -5572,7 +5572,7 @@ function dropCache() {
   DB.songs = []; DB.songsTotal = -1; DB.songsState = 'idle'; DB.tracks = {}; DB.artistAlbums = {}; DB.kept = {};
 }
 
-function isLibId(kind, id) { return kind === 'playlist' ? /^p\./.test(id) : /^l\./.test(id); }
+function isLibId(kind, id) { return kind === 'playlist' ? /^p\./.test(id) : kind === 'artist' ? /^r\./.test(id) : /^l\./.test(id); }
 function tracksPath(kind, id) {
   var sf = 'us';
   try { sf = S.music.storefrontId || 'us'; } catch (e) {}
@@ -5912,8 +5912,9 @@ function makeTile(t, i, sec) {
   var sub = t.kind === 'playlist' && !t.a ? jp('プレイリスト') : h('span', { text: t.a });
   var img = h('img', { alt: '', loading: 'lazy', decoding: 'async' });
   if (t.art) img.setAttribute('src', artUrl(t.art, 150));
+  else if (t.kind === 'artist') img = h('span', { class: 'mpg-ph' }, svg(I.person));    // (a library artist: no photo)
   else if (__MP_ICON) img.setAttribute('src', __MP_ICON);
-  return h('button', { class: 'mpg-tile', type: 'button', 'data-i': String(i), 'data-sec': sec || null, title: t.n },
+  return h('button', { class: 'mpg-tile', type: 'button', 'data-i': String(i), 'data-sec': sec || null, 'data-kind': t.kind || null, title: t.n },
     img, h('span', { class: 'nm', text: t.n }), h('span', { class: 'sb' }, sub));
 }
 function showTiles(items) {
@@ -6581,6 +6582,7 @@ function viewArtists(tok) {
 }
 
 function viewArtist(v, tok) {
+  if (!isLibId('artist', v.id)) { viewCatalogArtist(v, tok); return; }
   setHead({ title: v.name, jp: 'アーティスト', meta: 'loading...', hideActions: true });
   var have = DB.artistAlbums[v.id];
   if (have) { setMeta(have.length + ' albums'); showTiles(have); return; }
@@ -6590,6 +6592,28 @@ function viewArtist(v, tok) {
     if (tok !== B.token) return;
     setMeta(list.length + ' albums');
     if (list.length) showTiles(list); else showMsg('NO ALBUMS', 'Nothing by this artist is saved as an album.');
+  }).catch(function (e) { if (tok === B.token) showMsg('COULD NOT LOAD', errText(e)); });
+}
+
+// An artist from Apple Music (reached from search): their photo, their top
+// songs, then their albums and singles.
+function viewCatalogArtist(v, tok) {
+  var head = { title: v.name, jp: 'アーティスト', kind: v.art ? 'ARTIST' : '', art: v.art || '', hideActions: true };
+  setHead(Object.assign({ meta: 'loading...' }, head));
+  showMsg('LOADING', '読込中');
+  api('/v1/catalog/' + storefront() + '/artists/' + v.id, { views: 'top-songs,full-albums,singles' }).then(function (d) {
+    if (tok !== B.token) return;
+    var x = (d.data && d.data[0]) || {}, vw = x.views || {}, a = x.attributes || {};
+    function arr(k, pack) { return ((vw[k] && vw[k].data) || []).map(pack); }
+    var top = arr('top-songs', packSong), albums = arr('full-albums', packTile), singles = arr('singles', packTile);
+    if (!v.art && a.artwork && a.artwork.url) { v.art = a.artwork.url; head.kind = 'ARTIST'; head.art = v.art; }
+    setHead(Object.assign({ meta: [top.length && 'top songs', albums.length && albums.length + ' albums'].filter(Boolean).join('  ·  ') }, head));
+    if (!top.length && !albums.length && !singles.length) { showMsg('NOTHING HERE', 'Apple Music has nothing by this artist.'); return; }
+    var pg = flowPage();
+    if (top.length) { pg.sec('TOP SONGS', '人気曲'); pg.songs('top', top); }
+    if (albums.length) { pg.sec('ALBUMS', 'アルバム'); pg.tiles('albums', albums); }
+    if (singles.length) { pg.sec('SINGLES & EPS', 'シングル'); pg.tiles('singles', singles); }
+    fetchRowFlags(top);
   }).catch(function (e) { if (tok === B.token) showMsg('COULD NOT LOAD', errText(e)); });
 }
 
@@ -6645,34 +6669,15 @@ function viewCollection(v, tok) {
     });
 }
 
-function viewSearch(v, tok) {
-  setHead({ title: 'Search: ' + v.term, jp: '検索', meta: 'searching...', hideActions: true });
-  showMsg('SEARCHING', '検索中');
-  var sf = 'us';
-  try { sf = S.music.storefrontId || 'us'; } catch (e) {}
-  var lib = authorized()
-    ? api('/v1/me/library/search', { term: v.term, types: 'library-songs,library-albums,library-playlists,library-artists', limit: 15 })
-        .then(function (d) { return d.results || {}; }, function () { return {}; })
-    : Promise.resolve({});
-  var cat = api('/v1/catalog/' + sf + '/search', { term: v.term, types: 'songs,albums,playlists', limit: 15 })
-    .then(function (d) { return d.results || {}; }, function () { return {}; });
-
-  Promise.all([lib, cat]).then(function (res) {
-    if (tok !== B.token) return;
-    var L = res[0], C = res[1];
-    function arr(o, k, pack) { return ((o[k] && o[k].data) || []).map(pack); }
-    var libSongs = arr(L, 'library-songs', packSong), libAlbums = arr(L, 'library-albums', packTile);
-    var libPls = arr(L, 'library-playlists', packTile), libArtists = arr(L, 'library-artists', packArtist);
-    var catSongs = arr(C, 'songs', packSong), catAlbums = arr(C, 'albums', packTile), catPls = arr(C, 'playlists', packTile);
-    var n = libSongs.length + libAlbums.length + libPls.length + libArtists.length + catSongs.length + catAlbums.length + catPls.length;
-    setMeta(n ? n + ' results' : 'nothing found');
-    if (!n) { showMsg('NOTHING FOUND', '見つかりません'); return; }
-
-    clearBody('flow');
-    ui.bBody.className = 'mpb-body mpb-flow';
-    var body = ui.bBody;
-    function sec(title, ja) { body.appendChild(h('div', { class: 'mpb-sec' }, h('span', { text: title }), jp(ja))); }
-    function songRows(name, items) {
+// A page of sections (search results, an artist from Apple Music): a heading,
+// then songs as rows or albums, playlists and artists as tiles.
+function flowPage() {
+  clearBody('flow');
+  ui.bBody.className = 'mpb-body mpb-flow';
+  var body = ui.bBody;
+  return {
+    sec: function (title, ja) { body.appendChild(h('div', { class: 'mpb-sec' }, h('span', { text: title }), jp(ja))); },
+    songs: function (name, items) {
       B.secs[name] = { items: items, play: function (i) { var s = items[i]; startQueue({ songs: idsFrom(items, 0, QUEUE_CHUNK), startWith: i }, undefined, s ? { id: s.id, cid: s.cid } : null); } };
       for (var i = 0; i < items.length; i++) {
         var row = makeTrackRow();
@@ -6681,28 +6686,61 @@ function viewSearch(v, tok) {
         fillTrackRow(row, items[i], i, false, false);
         body.appendChild(row);
       }
-    }
-    function tiles(name, items) {
+    },
+    tiles: function (name, items, cls) {
       B.secs[name] = { items: items };
-      var grid = h('div', { class: 'mpg' });
+      var grid = h('div', { class: 'mpg' + (cls ? ' ' + cls : '') });
       for (var i = 0; i < items.length; i++) grid.appendChild(makeTile(items[i], i, name));
       body.appendChild(grid);
     }
-    function artistRows(items) {
-      B.secs.libArtists = { items: items };
-      for (var i = 0; i < items.length; i++) {
-        var row = makeArtistRow();
-        row.setAttribute('data-i', String(i));
-        row.setAttribute('data-sec', 'libArtists');
-        row.children[1].textContent = items[i].n;
-        body.appendChild(row);
-      }
-    }
-    if (libSongs.length) { sec('YOUR LIBRARY: SONGS', 'ライブラリの曲'); songRows('libSongs', libSongs); }
-    if (libAlbums.length || libPls.length) { sec('YOUR LIBRARY: ALBUMS & PLAYLISTS', 'アルバム'); tiles('libTiles', libAlbums.concat(libPls)); }
-    if (libArtists.length) { sec('YOUR LIBRARY: ARTISTS', 'アーティスト'); artistRows(libArtists); }
-    if (catSongs.length) { sec('APPLE MUSIC: SONGS', 'カタログの曲'); songRows('catSongs', catSongs); }
-    if (catAlbums.length || catPls.length) { sec('APPLE MUSIC: ALBUMS & PLAYLISTS', 'カタログ'); tiles('catTiles', catAlbums.concat(catPls)); }
+  };
+}
+
+// An artist as a tile: Apple Music's have a photo; the library's have none.
+function artistTile(x, lib) {
+  var a = x.attributes || {};
+  return { id: x.id, kind: 'artist', n: a.name || 'Unknown', a: lib ? 'In your library' : 'Artist', art: (a.artwork && a.artwork.url) || '' };
+}
+
+// Search: the artists first (their profiles), then the songs, the albums,
+// and the playlists last - the library's ahead of Apple Music's in each.
+var SEARCH_ARTISTS = 8;
+function viewSearch(v, tok) {
+  setHead({ title: 'Search: ' + v.term, jp: '検索', meta: 'searching...', hideActions: true });
+  showMsg('SEARCHING', '検索中');
+  var sf = storefront();
+  var lib = authorized()
+    ? api('/v1/me/library/search', { term: v.term, types: 'library-songs,library-albums,library-playlists,library-artists', limit: 15 })
+        .then(function (d) { return d.results || {}; }, function () { return {}; })
+    : Promise.resolve({});
+  var cat = api('/v1/catalog/' + sf + '/search', { term: v.term, types: 'artists,songs,albums,playlists', limit: 15 })
+    .then(function (d) { return d.results || {}; }, function () { return {}; });
+
+  Promise.all([lib, cat]).then(function (res) {
+    if (tok !== B.token) return;
+    var L = res[0], C = res[1];
+    function arr(o, k, pack) { return ((o[k] && o[k].data) || []).map(pack); }
+    var libSongs = arr(L, 'library-songs', packSong), catSongs = arr(C, 'songs', packSong);
+    var albums = arr(L, 'library-albums', packTile).concat(arr(C, 'albums', packTile));
+    var pls = arr(L, 'library-playlists', packTile).concat(arr(C, 'playlists', packTile));
+    // the artists: Apple Music's (with their photos and whole catalogue),
+    // then any in the library that Apple Music's results did not name
+    var artists = arr(C, 'artists', function (x) { return artistTile(x, false); }), named = {};
+    artists.forEach(function (a) { named[a.n.toLowerCase()] = 1; });
+    arr(L, 'library-artists', function (x) { return artistTile(x, true); }).forEach(function (a) {
+      if (!named[a.n.toLowerCase()]) artists.push(a);
+    });
+    artists = artists.slice(0, SEARCH_ARTISTS);
+    var n = artists.length + libSongs.length + catSongs.length + albums.length + pls.length;
+    setMeta(n ? n + ' results' : 'nothing found');
+    if (!n) { showMsg('NOTHING FOUND', '見つかりません'); return; }
+
+    var pg = flowPage();
+    if (artists.length) { pg.sec('ARTISTS', 'アーティスト'); pg.tiles('artists', artists, 'mpg-artists'); }
+    if (libSongs.length) { pg.sec('SONGS: YOUR LIBRARY', 'ライブラリの曲'); pg.songs('libSongs', libSongs); }
+    if (catSongs.length) { pg.sec(libSongs.length ? 'SONGS: APPLE MUSIC' : 'SONGS', 'カタログの曲'); pg.songs('catSongs', catSongs); }
+    if (albums.length) { pg.sec('ALBUMS', 'アルバム'); pg.tiles('albums', albums); }
+    if (pls.length) { pg.sec('PLAYLISTS', 'プレイリスト'); pg.tiles('pls', pls); }
     fetchRowFlags(catSongs);            // which of Apple's songs are in the library already
   });
 }
@@ -6725,9 +6763,9 @@ function renderView() {
     return;
   }
   if (v.kind === 'search') { viewSearch(v, tok); return; }
-  // Apple Music's own albums and playlists (reached from search) can be
+  // Apple Music's own albums, playlists and artists (reached from search) can be
   // opened without signing in; everything from the library cannot.
-  var fromCatalog = (v.kind === 'album' || v.kind === 'playlist') && !isLibId(v.kind, v.id);
+  var fromCatalog = (v.kind === 'album' || v.kind === 'playlist' || v.kind === 'artist') && !isLibId(v.kind, v.id);
   if (!authorized() && !fromCatalog) { viewSignIn(); return; }
   switch (v.kind) {
     case 'recent': viewRecent(tok); break;
@@ -8103,13 +8141,13 @@ function setOnTop(on) {
 // ============================================================================
 // The terminal (音響端末)
 // A second face for the full player, laid out like the screen of a cyberdeck:
-//   - the top strip becomes a system bar: the song line runs along it as a
-//     ticker, then the search, then the song's tempo and the equalizer
+//   - the top strip becomes a system bar: the search across it, then the
+//     song's tempo and the equalizer
 //   - a rail of function keys down the left: the library column, the
 //     lyrics, the visualizer, the queue, themes, Apple Music, compact
 //   - the library's directory, then the library itself, in the middle
-//   - the "now playing" column on the right: the cover on a data disc (it
-//     turns only while a song loads) ringed by the song's progress, the names
+//   - the "now playing" column on the right: the cover on a record (it
+//     turns while a song plays) ringed by the song's progress, the names
 //     (decoded when the song changes), the clock and the keys; under them the
 //     panels that are on (visualizer, lyrics, queue), as in the classic
 //     layout - one takes the room under the deck; for two or three the deck
@@ -8139,7 +8177,7 @@ var CX = {
   sayTimer: 0,
   gl: 0,
   dir: false,             // the directory slid out over the middle (narrow windows)
-  spin: null,             // the disc's turn while a song loads, or its slowing down after (an animation)
+  spin: null,             // the disc's turn (a song loads or plays), or its slowing down after (an animation)
   tick: 0
 };
 // what the names run through while they are decoded
@@ -8168,34 +8206,17 @@ function cxKey(act, fk, en, ja, title) {
     h('span', { class: 'cx-fk-en', text: en }), jp(ja, 'cx-fk-jp'));
 }
 
-// The words that run around the disc: SVG text on a circle.
-function cxRingSvg() {
-  var NS = 'http://www.w3.org/2000/svg';
-  function el(tag, attrs) {
-    var e = document.createElementNS(NS, tag), k;
-    for (k in attrs) e.setAttribute(k, attrs[k]);
-    return e;
-  }
-  var s = el('svg', { class: 'cx-disc-words', viewBox: '0 0 100 100', 'aria-hidden': 'true' }), t = el('text', {});
-  s.appendChild(el('path', { id: 'cx-ring-path', d: 'M50,50 m-46.5,0 a46.5,46.5 0 1,1 93,0 a46.5,46.5 0 1,1 -93,0', fill: 'none' }));
-  ui.cxWords = el('textPath', { href: '#cx-ring-path', textLength: '289', lengthAdjust: 'spacing' });
-  t.appendChild(ui.cxWords);
-  s.appendChild(t);
-  return s;
-}
-
 function cxBuild() {
   if (CX.built) return;
   CX.built = true;
 
-  // ---- the system bar: new parts in the top strip ----
-  var strip = ui.strip, search = ui.search.parentNode;
+  // ---- the system bar: new parts in the top strip (the search takes the
+  //      rest of it: the song is on the deck already) ----
+  var strip = ui.strip;
   ui.cxId = h('div', { class: 'cx-id cx-only', 'aria-hidden': 'true' },
     h('b', { class: 'cx-id-jp', lang: 'ja', text: '音響端末' }),
     h('span', { class: 'cx-id-en' }, h('span', { text: 'MUSIC//PLAYER' }), h('small', { text: 'TERMINAL MP-77' })));
-  ui.cxTick = h('div', { class: 'cx-tick cx-only' }, h('span', { class: 'cx-tick-tag', 'aria-hidden': 'true', text: 'NOW' }));
   strip.insertBefore(ui.cxId, strip.querySelector('.mp-grip'));
-  strip.insertBefore(ui.cxTick, search);
 
   // ---- the rail of function keys ----
   ui.cxFk = {
@@ -8275,7 +8296,6 @@ function cxBuild() {
   ui.cxDisc = h('div', { class: 'cx-disc', 'data-empty': '1', 'aria-hidden': 'true' },
     h('i', { class: 'cx-disc-ticks' }),
     h('i', { class: 'cx-disc-prog' }),
-    cxRingSvg(),
     ui.cxPlat = h('div', { class: 'cx-disc-plat' }, ui.cxArt, h('i', { class: 'cx-disc-grooves' })),
     h('i', { class: 'cx-disc-sheen' }),
     h('i', { class: 'cx-disc-hub' }),
@@ -8363,7 +8383,6 @@ function cxMove(part, into) {
 function cxMount() {
   cxBuild();
   CX.home = [];
-  cxMove(ui.marquee, ui.cxTick);
   cxMove(ui.time.parentNode, ui.cxClock);        // the clock display: state, time, level bars
   cxMove(ui.album.parentNode, ui.cxMeta);        // the album and the chips
   cxMove(ui.volBox.parentNode, ui.cxCtl);        // the keys, the switches, the volume
@@ -8577,7 +8596,7 @@ function cxEqpSync() {
   setAttr(ui.cxEqpSay, 'data-kind', AU.tapState === 'on' ? 'ok' : 'warn');
 }
 
-// A new song (refreshItem): the disc, the words around it, the names.
+// A new song (refreshItem): the disc and the names.
 function cxItem(it, info) {
   if (!CX.on) return;
   var key = it ? info.id + '|' + info.title + '|' + info.artist + '|' + info.art : '';
@@ -8590,23 +8609,9 @@ function cxItem(it, info) {
     if (art) { if (ui.cxArt.getAttribute('src') !== art) ui.cxArt.setAttribute('src', art); }
     else ui.cxArt.removeAttribute('src');
     ui.cxDisc.setAttribute('data-empty', art ? '0' : '1');
-    ui.cxWords.textContent = cxWords(it, info);
     if (!first && it) cxGlitch();
   }
   cxTrk();
-}
-
-// the words around the disc: the song, its artist and album, once around
-function cxWords(it, info) {
-  var unit = (it ? [info.title, info.artist, info.album].filter(Boolean).join('  ◆  ')
-    : 'MUSIC PLAYER  ◆  音響端末  ◆  TERMINAL MP-77  ◆  NO SIGNAL').toUpperCase() + '  ◆  ';
-  var w = cxWide(unit), s = '', n = 0, i;
-  if (w > 92) {
-    for (i = 0; i < unit.length && n < 86; i++) { s += unit.charAt(i); n += cxWide(unit.charAt(i)); }
-    return s + '…  ◆  ';
-  }
-  do { s += unit; n += w; } while (n + w <= 92);
-  return s;
 }
 
 // The time (refreshTime): the ring, the timeline's numbers, the readouts on the disc.
@@ -8623,35 +8628,38 @@ function cxTime(t, d, idle) {
   if (ui.cxThumb && CX.txt.thumb !== tag) { CX.txt.thumb = tag; ui.cxThumb.setAttribute('data-t', tag); }
 }
 
-// The disc turns only while a song loads (MusicKit says loading, waiting,
-// stalled or seeking), as a drive spins to read one. When the song plays it
-// slows to a stop the right way up, so the cover holds still while it plays.
-// (A moment's loading, such as a quick seek, does not set it going. The sweep
-// round the ticks runs while it loads too: player.css.)
-var CX_TURN = 1300;                       // ms a turn, while a song loads
+// The disc turns like a record while the song plays, and quicker while one
+// loads (MusicKit says loading, waiting, stalled or seeking), as a drive
+// spins to read one. Paused or stopped, it slows to a stop where it is and
+// holds there. (A moment's loading, such as a quick seek, does not set a
+// still disc going. The sweep round the ticks runs while it loads too:
+// player.css. With the system's "reduce motion" on, it stays still.)
+var CX_TURN = { load: 1300, play: 9000 };   // ms a turn
 function cxState() {
   if (!CX.on) return;
-  cxSpin(S.state === 'load' && !cxCalm());
+  cxSpin(cxCalm() ? '' : S.state === 'load' || S.state === 'play' ? S.state : '');
 }
-function cxSpin(want) {
-  var el = ui.cxPlat, a = CX.spin, at, left;
-  if (a && a.playState === 'finished') a = CX.spin = null;          // (it came to a stop)
-  if (!el || !el.animate || want === !!(a && a.cxTurn)) return;
+function cxSpin(mode) {
+  var el = ui.cxPlat, a = CX.spin, at, left, v;
+  if (!el || !el.animate) return;
+  if (a ? a.cxMode === mode : !mode) return;
   at = a ? cxAngle(el) : 0;
   if (a) a.cancel();
   CX.spin = null;
-  if (want) {
+  if (mode) {
     CX.spin = el.animate([{ transform: 'rotate(' + at + 'deg)' }, { transform: 'rotate(' + (at + 360) + 'deg)' }],
-      { duration: CX_TURN, iterations: Infinity, delay: a ? 0 : 150 });
-    CX.spin.cxTurn = true;
-  } else if (a && a.cxTurn && at > 1 && at < 359 && !cxCalm()) {
-    // the rest of the turn (and one more, if that is too little to stop in),
-    // setting off at the speed it turned at and slowing to a stop
-    left = 360 - at;
-    if (left < 45) left += 360;
+      { duration: CX_TURN[mode], iterations: Infinity, delay: a ? 0 : mode === 'load' ? 150 : 0 });
+  } else if (a && a.cxMode && !cxCalm()) {
+    // setting off at the speed it turned at and slowing to a stop, then
+    // holding there (fill), so the next turn starts from where it stopped
+    v = 360 / CX_TURN[a.cxMode];              // degrees a ms
+    left = a.cxMode === 'load' ? 90 : 18;
     CX.spin = el.animate([{ transform: 'rotate(' + at + 'deg)' }, { transform: 'rotate(' + (at + left) + 'deg)' }],
-      { duration: 1.5 * left / 360 * CX_TURN, easing: 'cubic-bezier(.25, .375, .6, 1)' });
+      { duration: 1.5 * left / v, easing: 'cubic-bezier(.25, .375, .6, 1)', fill: 'forwards' });
+  } else if (a) {
+    CX.spin = el.animate([{ transform: 'rotate(' + at + 'deg)' }, { transform: 'rotate(' + at + 'deg)' }], { duration: 1, fill: 'forwards' });
   }
+  if (CX.spin) CX.spin.cxMode = mode;
 }
 // how far round the disc is now, in degrees (0 to 360)
 function cxAngle(el) {
@@ -8814,7 +8822,7 @@ function buildApp() {
   ui.pinBtn = keyBtn('ontop', I.pin, 'Keep on top of other windows', 'mpc-ibtn only-compact');
   ui.pinBtn.setAttribute('data-on', S.onTop ? '1' : '0');
   ui.pinBtn.setAttribute('aria-pressed', S.onTop ? 'true' : 'false');
-  ui.search = h('input', { type: 'search', placeholder: 'Search  検索', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Search your library and Apple Music' });
+  ui.search = h('input', { type: 'search', placeholder: 'Search artists, songs, albums, playlists  検索', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Search your library and Apple Music' });
   ui.search.addEventListener('input', onSearchInput);
   ui.strip = h('div', { class: 'mpc-strip' },
     __MP_ICON ? h('img', { class: 'mpc-logo', src: __MP_ICON, alt: '' }) : null,

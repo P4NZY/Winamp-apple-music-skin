@@ -1915,6 +1915,21 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 .mpg-tile .nm { font-size: 12.5px; line-height: 1.25; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mpg-tile .sb { font-size: 11.5px; line-height: 1.2; color: var(--mp-lcd-dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mpg-tile .sb .mp-jp { font-size: 10.5px; }
+/* artists (search): round photos, the names under them centred - in every theme */
+.mpg-tile[data-kind="artist"] { text-align: center; }
+.mpg-tile[data-kind="artist"] :is(img, .mpg-ph) { border-radius: 50% !important; clip-path: none !important; }
+.mpg-tile[data-kind="artist"]::before { content: none !important; }
+.mpg-ph {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--mp-lcd-faint);
+  border: 1px solid var(--mp-lcd-line);
+  color: var(--mp-lcd-dim);
+}
+.mpg-ph svg { width: 38%; height: 38%; }
+.mpg-tile[data-kind="artist"]:hover .mpg-ph { border-color: var(--mp-lcd-fg); color: var(--mp-lcd-fg); }
 
 /* section title inside a scrolling view (search results) */
 .mpb-sec {
@@ -2735,7 +2750,8 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip::after {
 .cx-id {
   flex: none;
   box-sizing: border-box;
-  width: 168px;
+  width: auto;
+  min-width: 168px;
   height: 100%;
   display: flex;
   align-items: center;
@@ -2754,56 +2770,17 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip::after {
 .cx-id-en > span { font: 400 12.5px/1 var(--cx-f-label); letter-spacing: .22em; color: var(--mp-shell-text); padding-top: 2px; white-space: nowrap; }
 .cx-id-en > small { font: 8px/1 var(--cx-f-data); letter-spacing: .18em; color: var(--cx-hot); white-space: nowrap; }
 
-/* the song line, as a ticker */
-.cx-tick {
-  flex: 1 1 0%;
-  min-width: 120px;
-  height: 30px;
-  margin: 0 12px 0 14px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-right: 10px;
-  border: 1px solid var(--cx-line);
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
-  background:
-    linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 100% 100% / 9px 9px no-repeat border-box,
-    var(--cx-scan),
-    color-mix(in srgb, #000 55%, var(--mp-lcd-bg));
-  box-shadow: inset 0 0 16px rgba(0, 0, 0, .8);
-}
-.cx-tick-tag {
-  flex: none;
-  align-self: stretch;
-  display: grid;
-  place-items: center;
-  padding: 2px 16px 0 10px;
-  font: 400 13px/1 var(--cx-f-label);
-  letter-spacing: .26em;
-  color: var(--mp-lcd-bg);
-  background: var(--cx-ink);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-}
-#mp-app[data-state="play"] .cx-tick-tag { background: var(--cx-hot); }
-#mp-app[data-cx="1"] .cx-tick .mpc-marquee {
-  flex: 1 1 auto;
-  min-width: 0;
-  font: 400 13.5px/30px var(--cx-f-data);
-  letter-spacing: .05em;
-  color: var(--cx-text);
-  text-shadow: var(--mp-glow);
-}
-/* (the search shares the bar with the ticker, half and half, up to 560px) */
+/* (the search takes the bar, from the name to the equalizer) */
 #mp-app[data-cx="1"] .mpa-search {
   flex: 1 1 0%;
-  max-width: 560px;
+  max-width: none;
+  margin: 0 12px 0 14px;
   height: 30px;
   border-radius: 0;
+  min-width: 0;
   border: 1px solid var(--cx-line);
-  clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%, 0 9px);
-  background:
-    linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 0 0 / 9px 9px no-repeat border-box,
-    color-mix(in srgb, #000 55%, var(--mp-lcd-bg));
+  clip-path: none;
+  background: color-mix(in srgb, #000 55%, var(--mp-lcd-bg));
   box-shadow: inset 0 0 14px rgba(0, 0, 0, .7);
 }
 #mp-app[data-cx="1"] .mpa-search input { font: 12.5px/1 var(--cx-f-data); letter-spacing: .06em; }
@@ -3180,15 +3157,6 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np {
 }
 /* (its glow: the same arc, blurred, behind) */
 .cx-disc-prog::after { content: none; }
-.cx-disc-words {
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  animation: cx-spin 80s linear infinite reverse;
-  animation-play-state: paused;
-}
-.cx-disc-words text { font: 400 4.6px var(--cx-f-data); fill: var(--cx-dim); }
 .cx-disc-plat {
   inset: 13%;
   border-radius: 50%;
@@ -3200,9 +3168,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np {
     0 0 0 5px color-mix(in srgb, #000 50%, transparent),
     0 0 34px -4px color-mix(in srgb, var(--mp-lcd-fg) 35%, transparent);
 }
-/* (the platter turns only while a song loads, and stops the right way up: player.js, cxSpin.
-   The words round it drift while the song plays) */
-#mp-app[data-state="play"] .cx-disc-words { animation-play-state: running; }
+/* (the platter turns like a record while the song plays, quicker while one loads: player.js, cxSpin) */
 @keyframes cx-spin { to { transform: rotate(360deg); } }
 .cx-disc-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cx-disc[data-empty="1"] .cx-disc-art { display: none; }
@@ -4066,8 +4032,8 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
     --cx-np-w: 330px;
     grid-template-columns: 56px 204px minmax(0, 1fr) var(--cx-np-w);
   }
-  .cx-id { width: 132px; }
-  .cx-id-en > small { display: none; }
+  .cx-id { min-width: 0; }
+  .cx-id-en { display: none; }
   .cx-ws-mem { display: none; }
   .cx-np-top { padding: 10px 14px; }
   .cx-np-title { font-size: 24px; }
@@ -4151,7 +4117,6 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
   }
   html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay > .mpa-side { flex-direction: row; }
   html[data-mp-mode] #mp-app[data-cx="1"] .cx-tl { margin: 0 10px; }
-  .cx-tick { min-width: 90px; }
   .cx-ws-head .cx-ws-hz { display: none; }
   .cx-id { width: auto; padding-right: 14px; }
   .cx-id-en { display: none; }
@@ -4183,7 +4148,6 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
   .cx-rail-gap { flex: 1 0 4px; min-height: 0; }
   .cx-rail-gap::before { content: none; }
   .cx-id { display: none; }
-  .cx-tick-tag { display: none; }
   html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-top {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas: "disc names" "disc clock" "ctl ctl";
@@ -4201,7 +4165,6 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #mp-app[data-cx="1"] .cx-disc-words,
   #mp-app[data-cx="1"] .cx-disc-ticks::after { animation: none !important; }
 }
 
@@ -4277,7 +4240,6 @@ html[data-mp-theme="hazard"] #mp-app[data-cx="1"] .mpa-nav-item[aria-current="tr
   box-shadow: 0 0 14px rgba(243, 230, 0, .3);
 }
 html[data-mp-theme="hazard"] #mp-app[data-cx="1"] :is(.mpb-title .tx, .cx-np-title) { text-shadow: -2px 0 rgba(255, 43, 79, .75), 2px 0 rgba(46, 230, 240, .75); }
-html[data-mp-theme="hazard"] #mp-app[data-cx="1"] .cx-tick .mpc-marquee,
 html[data-cx="1"][data-mp-mode="compact"][data-mp-theme="hazard"] .mpc-marquee { text-transform: uppercase; }
 html[data-mp-theme="hazard"] #mp-app[data-cx="1"] .cx-ws-hz { background: repeating-linear-gradient(-45deg, #f3e600 0 3px, transparent 3px 7px); }
 
@@ -4948,7 +4910,7 @@ html[data-aero][data-mp-mode] #mp-app.mp-ui :is(.mpc-strip, .mpa-nav, .cx-ws, .c
    what is behind, with no clipping - which would also cut off what drops out of a pane,
    as the equalizer's panel drops out of the title bar) */
 html[data-aero] #mp-app#mp-app :is(.mpc-strip, .mpa-nav, .cx-ws, .cx-np, .cx-tl, .cx-rail, .mp-key, .cx-eq-on, .cx-eq-adj, .cx-eq-step,
-  .cx-eq-name, .mpa-pl-reset, .mpc-chip, .cx-tick, .mpa-search, .cx-eq-bpm, .cx-eqp-in, .cx-fk, .mpa-nav-item, .cx-stat > i, .cx-ws-head,
+  .cx-eq-name, .mpa-pl-reset, .mpc-chip, .mpa-search, .cx-eq-bpm, .cx-eqp-in, .cx-fk, .mpa-nav-item, .cx-stat > i, .cx-ws-head,
   .mpa-browser, .mpp-screen, .mpc-pl-list, .mpc-lcd, .mpr, .mpg-tile),
 html[data-aero] #mp-app#mp-app .mp-slider::before,
 html[data-aero] #mp-panel-wrap#mp-panel-wrap :is(.mp-panel, .mp-key, .mp-swatch, .mp-switch, .mp-panel-body),
@@ -5134,54 +5096,6 @@ html[data-aero] #mp-app.mp-ui .mpc-strip > .mpc-brand-jp {
 }
 html[data-aero] #mp-app.mp-ui .cx-id { display: none; }
 
-/* the song line: a glass capsule with a pink note at its start */
-html[data-aero] .cx-tick {
-  height: 30px;
-  margin: 0 10px 0 4px;
-  gap: 10px;
-  padding: 0 14px 0 4px;
-  border-radius: 0;
-  border: 2px solid transparent;
-  border-image: var(--ae-wf) 2 / 2px stretch;
-  background: var(--ae-well);
-  box-shadow: none;
-}
-html[data-aero] .cx-tick-tag {
-  align-self: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border-radius: 0;
-  font-size: 0;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .1) 50%, transparent 51%),
-    linear-gradient(180deg, var(--ae-go), var(--ae-go-lo));
-  box-shadow: 0 0 0 1px var(--ae-go-lo);
-  position: relative;
-}
-html[data-aero] .cx-tick-tag::before {
-  content: "";
-  position: absolute;
-  left: 5px;
-  top: 3px;
-  width: 12px;
-  height: 16px;
-  background: #fff;
-  -webkit-mask: var(--ae-s-note) 0 0 / 100% 100%;
-  mask: var(--ae-s-note) 0 0 / 100% 100%;
-}
-html[data-aero] #mp-app[data-state="play"] .cx-tick-tag {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .1) 50%, transparent 51%),
-    linear-gradient(180deg, var(--ae-acc), var(--ae-acc-lo));
-  box-shadow: 0 0 0 1px var(--ae-acc-lo);
-}
-html[data-aero] #mp-app.mp-ui .cx-tick .mpc-marquee {
-  font: 400 13px/30px var(--ae-f);
-  letter-spacing: 0;
-  color: var(--ae-ink);
-  text-shadow: none;
-}
 /* the search */
 html[data-aero] #mp-app.mp-ui .mpa-search {
   height: 30px;
@@ -5193,6 +5107,7 @@ html[data-aero] #mp-app.mp-ui .mpa-search {
   padding: 0 12px;
   color: var(--ae-dim);
 }
+html[data-aero] #mp-app.mp-ui[data-cx="1"] .mpa-search { margin: 0 10px 0 4px; }
 html[data-aero] #mp-app.mp-ui .mpa-search input { font: 13px/1 var(--ae-f); letter-spacing: 0; color: var(--ae-ink); }
 html[data-aero] #mp-app.mp-ui .mpa-search input::placeholder { color: var(--ae-faint); }
 html[data-aero] #mp-app.mp-ui .mpa-search:focus-within { border-image: var(--ae-kf-hov) 2 / 2px stretch; background: var(--ae-glass-hi); }
@@ -5622,7 +5537,7 @@ html[data-aero] .cx-np-head .cx-rule { flex: 1 1 auto; }
 /* the cover, pressed onto a CD: silver, a rainbow where the light falls, a clear centre */
 html[data-aero] .cx-disc { --d: clamp(150px, min(calc(var(--cx-np-w) - 120px), calc(100vh - 640px)), 236px); margin: 2px 0 22px; -webkit-box-reflect: below 5px linear-gradient(transparent 85%, rgba(255, 255, 255, .3)); }
 html[data-aero] .cx-disc::before { content: none; }
-html[data-aero] :is(.cx-disc-ticks, .cx-disc-words, .cx-disc-l) { display: none; }
+html[data-aero] :is(.cx-disc-ticks, .cx-disc-l) { display: none; }
 /* (round it, how far the song has gone: a ring of pixel blocks, teal into pink) */
 html[data-aero] .cx-disc-prog {
   inset: -6px;
