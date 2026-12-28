@@ -2256,6 +2256,16 @@ html[data-mp-mode="compact"] .mpc-pl { flex: 1 1 250px; }
 /* the visualizer filling the whole window (F, double-click, or its key) */
 #mp-app[data-vizbig="1"] .mpp-viz { position: fixed; inset: 0; z-index: 40; display: block; background: #000; }
 #mp-app[data-vizbig="1"] .mpp-viz .mpp-screen { position: absolute; inset: 0; border: 0; border-radius: 0; box-shadow: none; }
+/* (the Aero themes: a pane of frosted glass keeps everything inside its own
+   edges, "fixed" or not - so the panes around the visualizer are plain glass
+   while it fills the window. They are out of sight then anyway.) */
+html[data-aero][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] :is(.mpa-side, .cx-np, .cx-np-top, .cx-np-bay) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* (and the terminal keeps its panels on a layer under the Aero top bar, which
+   would lie across the visualizer's own keys) */
+html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-index: 40; }
 #mp-app[data-vizbig="1"] .mpp-viz .mpp-head {
   position: absolute;
   z-index: 2;
@@ -5742,6 +5752,7 @@ html[data-aero] .ae-say {
   right: 6px;
   top: 34px;
   height: calc(var(--d, 200px) + 10px);
+  max-height: calc(100% - 40px);       /* (never past the foot of the player's own pane) */
   overflow: hidden;
   pointer-events: none;
   z-index: 6;
@@ -5761,6 +5772,9 @@ html[data-aero] .ae-say span {
 html[data-aero] .ae-say span:nth-child(2) { color: var(--ae-go-hi); }
 html[data-aero] .ae-say span:nth-child(4) { color: var(--ae-acc-hi); }
 @keyframes ae-say { from { transform: translateX(0); } to { transform: translateX(calc(-100cqw - 100% - 12px)); } }
+@media (max-width: 859px) {
+  html[data-aero] .ae-say { top: 4px; max-height: calc(100% - 8px); }      /* (the player is a bar across the window here) */
+}
 /* (no glitch here: the new name and cover fade in) */
 html[data-aero] .cx-np[data-glitch] :is(.cx-np-title, .cx-np-artist) { animation: ae-in .6s ease-out both; }
 html[data-aero] .cx-np[data-glitch] .cx-disc-art { animation: ae-in-art .7s ease-out both; }

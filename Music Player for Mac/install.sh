@@ -7,7 +7,8 @@
 #
 # What it does:
 #   1. finds a browser that can play Apple Music's songs (Google Chrome,
-#      Microsoft Edge, Brave, Chromium or Vivaldi)
+#      Microsoft Edge, Brave, Chromium or Vivaldi) - run again, it keeps the
+#      one the player is in already
 #   2. copies the player (a browser extension) to
 #      ~/Library/Application Support/Music Player/extension
 #      and its helper (the "now playing" card and Discord) to .../helper,
@@ -36,12 +37,24 @@ if [ ! -f "$HERE/extension/manifest.json" ] || [ ! -f "$HERE/extension/skin.js" 
 fi
 
 # --- 1. a browser -------------------------------------------------------------
+# The one the player has been running in stays, as long as it is there: your
+# sign-in, your settings and the themes you made are in that browser's profile,
+# and another browser may not be able to read it. (Without this, installing
+# Chrome one day would have moved the player into it at the next update.)
 BROWSER_APP=""
-for name in "Google Chrome" "Microsoft Edge" "Brave Browser" "Chromium" "Vivaldi"; do
-  for dir in "/Applications" "$HOME/Applications"; do
-    if [ -d "$dir/$name.app" ]; then BROWSER_APP="$dir/$name.app"; break 2; fi
-  done
+for note in "$SUPPORT/browser-app" "$SUPPORT/browser"; do      # (the second: what earlier versions called it)
+  if [ -f "$note" ]; then
+    WAS="$(head -n 1 "$note" 2>/dev/null || true)"
+    case "$WAS" in *.app) if [ -d "$WAS" ]; then BROWSER_APP="$WAS"; break; fi ;; esac
+  fi
 done
+if [ -z "$BROWSER_APP" ]; then
+  for name in "Google Chrome" "Microsoft Edge" "Brave Browser" "Chromium" "Vivaldi"; do
+    for dir in "/Applications" "$HOME/Applications"; do
+      if [ -d "$dir/$name.app" ]; then BROWSER_APP="$dir/$name.app"; break 2; fi
+    done
+  done
+fi
 if [ -z "$BROWSER_APP" ]; then
   say ""
   say "Music Player plays your music through Google Chrome (or Microsoft Edge or Brave),"
@@ -105,8 +118,12 @@ BACK
   fi
 fi
 
+# (copied first and swapped in after: if the copying fails - a full disk, say -
+# the player that is there still works)
+rm -rf "$SUPPORT/extension.new"
+cp -R "$HERE/extension" "$SUPPORT/extension.new"
 rm -rf "$SUPPORT/extension"
-cp -R "$HERE/extension" "$SUPPORT/extension"
+mv "$SUPPORT/extension.new" "$SUPPORT/extension"
 # The browser keeps its own copy of the extension's background script, and
 # went on running an old one after the files here were replaced (seen with
 # Brave 1.100: the recommendations, the helper and the equalizer never got
@@ -129,7 +146,8 @@ say "Player:    $SUPPORT/extension"
 # The browser starts it for the player, so it is registered with the browser,
 # for the extension in that folder only: its ID comes from the folder's path.
 HOST_NAME="com.musicplayer.helper"
-if [ -x "$HERE/helper/MusicPlayerHelper" ]; then
+# (-f, not -x: a ZIP from before December 2026 does not carry the "may be run" mark; it is set below)
+if [ -f "$HERE/helper/MusicPlayerHelper" ]; then
   rm -rf "$SUPPORT/helper"
   mkdir -p "$SUPPORT/helper"
   cp "$HERE/helper/MusicPlayerHelper" "$SUPPORT/helper/MusicPlayerHelper"

@@ -98,6 +98,8 @@ var COMPACT_H = 680;     // with the queue as the only panel
 var CP_VIZ = 230, CP_LYR = 210, CP_PL = 250;   // panel heights when more than one is open
 var ROW_H = 34;          // browser row height, must match .mpr in player.css
 var QUEUE_CHUNK = 200;   // most songs handed to the player at once from a long list
+var QUEUE_MORE = 100;    // and how many follow each time it has fewer than QUEUE_LOW left (see queueMore)
+var QUEUE_LOW = 25;
 
 // --------------------------------------------------------------- helpers ----
 // What the page talks to: the Windows app (MusicPlayer.exe, through WebView2),
@@ -253,6 +255,7 @@ var S = {
   haltAt: 0,                     // when Stop or Pause was last pressed
   shuffleHeld: false,            // shuffle is on for the listener but switched off for a moment (see startNow)
   queueChangedAt: -1e9,
+  more: null,                    // the rest of a long list that is playing: { tok, ids, tail, given, busy, fails } (see startSongs)
   dragSeek: null,       // 0..1 while the seek knob is being dragged
   marquee: null,
   notice: 0             // timer for a temporary message on the song line
@@ -2174,7 +2177,7 @@ function bindMusic(m) {
   on('playbackTimeDidChange', lyKick);        // (paused, the music moved by hand: the lyrics follow it - see lyKick)
   on('playbackDurationDidChange', refreshTime);
   on('queueItemsDidChange', onQueue);
-  on('queuePositionDidChange', function () { refreshItem(); });
+  on('queuePositionDidChange', function () { refreshItem(); queueMore(); });
   on('playbackVolumeDidChange', refreshVolume);
   on('shuffleModeDidChange', refreshModes);
   on('repeatModeDidChange', refreshModes);
@@ -2187,7 +2190,7 @@ function bindMusic(m) {
 }
 
 function onQueue() {
-  S.queueChangedAt = performance.now();
+  if (!(S.more && S.more.busy)) S.queueChangedAt = performance.now();
   rcQueue();
   clearTimeout(onQueue.t);
   onQueue.t = setTimeout(renderQueue, 80);
@@ -2203,6 +2206,7 @@ function onItem() {
   onState();
   lyRefresh();
   vzSongOsd();
+  queueMore();
 }
 
 function onState() {
@@ -2368,6 +2372,7 @@ function rcNote() {
     list.push(ids[i]);
   }
   var note = { ids: list, pos: at, id: ids[pos], t: Math.floor(t), shuffle: shuffleOn(), repeat: null };
+  note.more = ids.slice(i).filter(Boolean).concat(S.more ? S.more.ids : []);        // what is to follow these (keepMore)
   try { if (typeof m.repeatMode === 'number') note.repeat = m.repeatMode; } catch (e) {}
   return note;
 }
@@ -2509,6 +2514,7 @@ function rcStart(note, back, what) {
   var rec = S.recIds;                      // the same queue again: its recommended songs stay marked
   startQueue({ songs: note.ids, startWith: note.pos }, undefined, { id: note.id, cid: note.id });
   S.recIds = rec;
+  keepMore(note.ids, note.more || []);
   var tok = S.startTok, started = 0;
   S.starting.then(function () { started = performance.now(); });
   (function look() {
@@ -2625,6 +2631,7 @@ document.addEventListener('error', function (e) {
   if (!n || typeof n !== 'object' || !Array.isArray(n.ids) || !n.ids.length || n.ids.length > QUEUE_CHUNK + 30) return;
   if (!(Date.now() - n.at < 120000) || !(n.pos >= 0 && n.pos < n.ids.length) || n.pos !== Math.floor(n.pos)) return;
   for (i = 0; i < n.ids.length; i++) if (typeof n.ids[i] !== 'string' || !RC_SONG.test(n.ids[i])) return;
+  n.more = (Array.isArray(n.more) ? n.more : []).filter(function (id) { return typeof id === 'string' && RC_SONG.test(id); });
   n.id = n.ids[n.pos];
   n.t = n.t > 0 && n.t < 86400 ? Math.floor(n.t) : 0;
   n.shuffle = !!n.shuffle;
@@ -3273,7 +3280,7 @@ function onControl(d) {
   if (cmd === 'pause') {
     if (playing) ACT.pause();
     answer('ok');
-  } else if (cmd === 'resume' || cmd === 'play') {
+  } else if (cmd === 'resume' || (cmd === 'play' && !arg.trim())) {      // ("play" with a name is a playlist: below)
     if (!playing) ACT.play();
     answer('ok');
   } else if (cmd === 'toggle') {
@@ -5419,6 +5426,7 @@ var DB = {
   songs: [],            // [{id, cid, n, a, al, d, art, tn}] - may have holes while loading
   songsTotal: -1,
   songsState: 'idle',   // idle | loading | done
+  songsErr: null,       // what went wrong the last time they were loaded
   tracks: {},           // 'playlist:<id>' / 'album:<id>' -> songs
   artistAlbums: {},     // artist id -> albums
   kept: {},             // 'c.songs' / 'c.albums' / 'c.artists' -> the list as the saved copy holds it (keepList)
@@ -5428,7 +5436,18 @@ var DB = {
 function api(path, params) {
   var m = S.music;
   if (!m || !m.api || typeof m.api.music !== 'function') return Promise.reject(new Error('player not ready'));
-  return m.api.music(path, params || {}).then(function (res) { return (res && res.data) || {}; });
+  return m.api.music(path, params || {}).then(function (res) {
+    var d = (res && res.data) || {}, first = d.errors && d.errors[0];
+    // (Apple refusing something is an answer too: one with "errors" in it and
+    // nothing else. Taken for a list, that would be an empty one - which is
+    // right for "not found", the answer for a playlist without songs.)
+    if (first && !d.data && !d.results && String(first.status) !== '404') {
+      var e = new Error(first.detail || first.title || 'Apple Music answered ' + first.status);
+      e.status = +first.status || 0;
+      throw e;
+    }
+    return d;
+  });
 }
 
 function packSong(x) {
@@ -5567,8 +5586,17 @@ function sameList(a, b) {
 function loadSongs(onProgress) {
   if (DB.songsState !== 'idle') return;
   DB.songsState = 'loading';
+  DB.songsErr = null;
   var haveCopy = DB.songs.length > 0;
-  api('/v1/me/library/songs', { limit: 100, offset: 0 }).then(function (d) {
+  // one page of the list. When it fails it is asked for again, a little later
+  // each time: one request in a hundred going wrong is nothing unusual
+  function ask(offset, tries) {
+    return api('/v1/me/library/songs', { limit: 100, offset: offset }).then(null, function (e) {
+      if (tries < 1) throw e;
+      return pause(4000 / tries).then(function () { return ask(offset, tries - 1); });
+    });
+  }
+  ask(0, 2).then(function (d) {
     var total = (d.meta && d.meta.total) || (d.data || []).length;
     var fresh = new Array(total);
     function put(offset, data) { for (var i = 0; i < data.length; i++) fresh[offset + i] = packSong(data[i]); }
@@ -5579,22 +5607,26 @@ function loadSongs(onProgress) {
     show();
     var offsets = [], o;
     for (o = 100; o < total; o += 100) offsets.push(o);
-    var failed = 0;
     function worker() {
-      if (!offsets.length) return Promise.resolve();
+      if (!offsets.length || DB.songsErr) return Promise.resolve();
       var off = offsets.shift();
-      return api('/v1/me/library/songs', { limit: 100, offset: off })
-        .then(function (dd) { put(off, dd.data || []); show(); }, function () { failed++; })
+      return ask(off, 3)
+        .then(function (dd) { put(off, dd.data || []); show(); }, function (e) { DB.songsErr = e; })
         .then(worker);
     }
     return Promise.all([worker(), worker(), worker()]).then(function () {
-      DB.songs = fresh;
-      DB.songsTotal = total;
-      DB.songsState = failed ? 'idle' : 'done';
-      if (!failed) saveSongs();
+      DB.songsState = DB.songsErr ? 'idle' : 'done';       // (idle: asked for again the next time Songs is opened)
+      if (DB.songsErr) dlog('songs: not all of them could be loaded: ' + errText(DB.songsErr));
+      // Not all of it came: the copy from last time, if there is one, is the
+      // better list and stays. Otherwise what did come, without the gaps.
+      if (!DB.songsErr || !haveCopy) {
+        DB.songs = fresh.filter(Boolean);
+        DB.songsTotal = DB.songs.length;
+      }
+      if (!DB.songsErr) saveSongs();
       if (onProgress) onProgress();
     });
-  }).catch(function () { DB.songsState = 'idle'; if (onProgress) onProgress(); });
+  }).catch(function (e) { DB.songsErr = e; DB.songsState = 'idle'; if (onProgress) onProgress(); });
 }
 
 // Songs are saved as plain arrays to keep the copy small - and, as with
@@ -5757,6 +5789,7 @@ var B = {
   view: null,     // what the browser is showing: {kind, ...}
   hist: [],       // where "back" goes
   token: 0,       // bumps on every navigation; late answers for an old view are dropped
+  failed: -1,     // the token of a view that could not be loaded (see showFail)
   vlist: null,
   items: null,    // rows of the current table
   numbered: false,
@@ -5779,12 +5812,42 @@ function go(view) {
   // (one search replacing another as it is typed is not kept; results that
   // were left by opening something from them are, so Back returns to them)
   if (B.view && viewKey(B.view) !== viewKey(view) && !(B.view.kind === 'search' && view.kind === 'search')) {
+    notePlace();
     B.hist.push(B.view);
     if (B.hist.length > 40) B.hist.shift();
   }
   B.view = view;
   B.navAt = performance.now();
   renderView();
+}
+// Every view remembers how far down it was scrolled (view.top), so Back - and
+// the way back from the compact player and from Apple's page - returns to the
+// same place, not to the top.
+function notePlace() {
+  if (B.view && !B.place && S.mode === 'full' && ui.bBody.clientHeight) B.view.top = ui.bBody.scrollTop;
+}
+// Lists arrive in pieces, and may be drawn twice (the saved copy, then the
+// fresh one): the place is taken once there is enough of the list, and held
+// for a moment - until somebody scrolls (see where bBody is made).
+function takePlace(v, tok) {
+  clearTimeout(B.placeTimer);
+  B.place = v.top > 0 ? { top: v.top, until: performance.now() + 8000, held: false } : null;
+  if (!B.place) return;
+  B.placeTimer = setTimeout(function look() {
+    var p = B.place, el = ui.bBody, room = el.scrollHeight - el.clientHeight, now = performance.now();
+    if (!p || tok !== B.token) return;
+    if (now > p.until) {
+      if (!p.held && el.clientHeight) el.scrollTop = Math.min(p.top, room);       // (the list got shorter)
+      B.place = null;
+      notePlace();
+      return;
+    }
+    if (el.clientHeight && room >= p.top - 1) {
+      if (Math.abs(el.scrollTop - p.top) > 1) el.scrollTop = p.top;
+      if (!p.held) { p.held = true; p.until = now + 700; }
+    }
+    B.placeTimer = setTimeout(look, 40);
+  }, 0);
 }
 function goBack() {
   var v = B.hist.pop();
@@ -5869,6 +5932,22 @@ function showMsg(big, small, key) {
   clearBody('msg');
   var box = h('div', { class: 'mpb-msg' }, h('div', { class: 'big', text: big }), small ? h('div', { text: small }) : null, key || null);
   ui.bBody.appendChild(box);
+}
+
+// A list that could not be had - not to be mistaken for an empty one. The key
+// asks for it again, and so does the computer coming back online.
+function showFail(e) {
+  dlog('could not load ' + (B.view ? B.view.kind : '') + ': ' + errText(e));
+  showMsg('COULD NOT LOAD', navigator.onLine ? 'Apple Music did not answer as it should: ' + errText(e) : 'There is no internet connection.',
+    h('button', { class: 'mp-key mpc-lib', 'data-act': 'again', type: 'button' }, h('span', { text: 'TRY AGAIN' }), jp('再試行')));
+  B.failed = B.token;
+}
+// "Not found": how Apple answers when it is asked for the songs of a library
+// playlist that has none.
+function notFound(e) {
+  var d = (e && e.data) || {};
+  return !!e && (e.status === 404 || d.status === 404 || (d.errors && d.errors[0] && String(d.errors[0].status) === '404') ||
+                 /not[ _]?found|no related resources|\b404\b/i.test(errText(e)));
 }
 
 function sumDur(items) {
@@ -6035,6 +6114,7 @@ function startQueue(opts, shuffle, want) {
   // several are waiting, only the newest is carried out.
   var tok = ++S.startTok;
   S.recIds = {};                           // a new queue: no recommended songs in it yet
+  S.more = null;                           // and nothing to follow it
   rcWant();
   function done() { if (tok === S.startTok) S.startDone = tok; }
   S.starting = S.starting.then(function () {
@@ -6043,6 +6123,41 @@ function startQueue(opts, shuffle, want) {
 }
 // Is a start waiting or under way?
 function starting() { return S.startDone !== S.startTok; }
+
+// A long list goes to the player in pieces. It gets the first QUEUE_CHUNK
+// songs, and the next QUEUE_MORE of them whenever it comes near the end of
+// what it has: PLAY and SHUFFLE in Songs go through the whole library.
+function startSongs(ids, shuffle, want) {
+  var given = ids.slice(0, QUEUE_CHUNK);
+  startQueue({ songs: given }, shuffle, want);
+  keepMore(given, ids.slice(QUEUE_CHUNK));
+}
+function keepMore(given, rest) {
+  S.more = rest.length ? { tok: S.startTok, ids: rest, tail: given.slice(-20), given: given.length, busy: false, fails: 0 } : null;
+}
+function queueMore() {
+  var m = S.music, q = S.more, items, seen = {}, ours = false, i, ids;
+  if (!m || !q || q.busy || starting() || q.tok !== S.startTok || typeof m.playLater !== 'function') return;
+  items = queueItems();
+  if (!items.length || items.length - 1 - queuePos() > QUEUE_LOW) return;
+  // (something else was started meanwhile, on Apple's own page say: that is left as it is)
+  q.tail.forEach(function (id) { seen[id] = 1; });
+  for (i = items.length - 1; i >= 0 && !ours; i--) ours = !!seen[rcItemId(items[i])];
+  if (!ours || items.length < q.given / 2) { dlog('queue: another one is playing, nothing more to add to it'); S.more = null; return; }
+  ids = q.ids.slice(0, QUEUE_MORE);
+  q.busy = true;                            // (onQueue: these are not something new that was picked)
+  Promise.resolve().then(function () { return m.playLater({ songs: ids }); }).then(function () {
+    q.ids = q.ids.slice(ids.length);
+    q.tail = ids.slice(-20);
+    q.given += ids.length;
+    q.fails = 0;
+    dlog('queue: ' + ids.length + ' more songs, ' + q.ids.length + ' to follow');
+    if (!q.ids.length && S.more === q) S.more = null;
+  }, function (e) {
+    dlog('queue: could not add more songs: ' + errText(e));
+    if (++q.fails > 5 && S.more === q) S.more = null;              // (tried again with each new song until then)
+  }).then(function () { setTimeout(function () { q.busy = false; }, 500); });
+}
 
 function reallyPlaying() {
   var s = stateName();
@@ -6194,13 +6309,13 @@ function randomIds(items, max) {
   for (i = pool.length - 1; i > 0; i--) { j = Math.floor(Math.random() * (i + 1)); t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
   return pool.slice(0, max);
 }
-// What to hand the player when song i is picked in the Songs list: normally it
-// and the ones listed after it; with shuffle on, it and then songs from all
-// over the library.
+// What to play when song i is picked in the Songs list: normally it and all
+// the ones listed after it; with shuffle on, it and then the rest of the
+// library in any order. (startSongs hands these over in pieces.)
 function songIdsFrom(i) {
   var first = DB.songs[i];
-  if (!first || !shuffleOn()) return idsFrom(DB.songs, i, QUEUE_CHUNK);
-  return [first.id].concat(randomIds(DB.songs, QUEUE_CHUNK).filter(function (id) { return id !== first.id; }).slice(0, QUEUE_CHUNK - 1));
+  if (!first || !shuffleOn()) return idsFrom(DB.songs, i, DB.songs.length);
+  return [first.id].concat(randomIds(DB.songs, DB.songs.length).filter(function (id) { return id !== first.id; }));
 }
 
 // ============================================================================
@@ -6216,7 +6331,8 @@ function storefront() { try { return (S.music && S.music.storefrontId) || 'us'; 
 function pause(ms) { return new Promise(function (go) { setTimeout(go, ms); }); }
 function isLibrarySong(s) { return /^i\./.test(String(s && s.id)); }
 // A song's id in Apple Music's catalogue ('' for something only this library has, e.g. an upload).
-function catalogIdOf(s) { return !s ? '' : isLibrarySong(s) ? String(s.cid || '') : String(s.id); }
+// (a.<id>: how a library playlist calls a song that is not in the library itself)
+function catalogIdOf(s) { return !s ? '' : isLibrarySong(s) ? String(s.cid || '') : String(s.id).replace(/^a\./, ''); }
 function songFromItem(it) {           // a song as the lists know it, from one of the player's queue items
   var info = itemInfo(it);
   return { id: info.id, cid: info.cid, n: info.title, a: info.artist, al: info.album, d: Math.round(info.dur), art: info.art, tn: 0 };
@@ -6300,7 +6416,7 @@ function addToPlaylist(pl, s) {
       dup.already = true;
       throw dup;
     }
-    var item = isLibrarySong(s) ? { id: s.id, type: 'library-songs' } : { id: String(s.id), type: 'songs' };
+    var item = isLibrarySong(s) ? { id: s.id, type: 'library-songs' } : { id: catalogIdOf(s), type: 'songs' };
     return apiWrite('POST', '/v1/me/library/playlists/' + pl.id + '/tracks', { representation: 'resources' }, { data: [item] });
   }).then(function () {
     // watch for it to arrive
@@ -6317,7 +6433,7 @@ function addToPlaylist(pl, s) {
 
 // Make a new playlist holding this one song. Resolves with the playlist.
 function newPlaylist(name, s) {
-  var item = isLibrarySong(s) ? { id: s.id, type: 'library-songs' } : { id: String(s.id), type: 'songs' };
+  var item = isLibrarySong(s) ? { id: s.id, type: 'library-songs' } : { id: catalogIdOf(s), type: 'songs' };
   return apiWrite('POST', '/v1/me/library/playlists', {}, { attributes: { name: name }, relationships: { tracks: { data: [item] } } })
     .then(function (d) {
       var made = d && d.data && d.data[0];
@@ -6534,8 +6650,8 @@ function openSongMenu(s, x, y, opts) {
   placeMenu(x, y);
   // Apple's song, not known yet whether it is in the library: find out
   if (!isLibrarySong(s) && typeof s.lib !== 'boolean' && authorized()) {
-    inLibrary('songs', [String(s.id)]).then(function (map) {
-      if (typeof s.lib !== 'boolean') s.lib = !!map[s.id];
+    inLibrary('songs', [catalogIdOf(s)]).then(function (map) {
+      if (typeof s.lib !== 'boolean') s.lib = !!map[catalogIdOf(s)];
       if (MENU.song === s && MENU.page === 'main') { menuPage('main'); placeMenu(); }
     }, function () {});
   }
@@ -6584,24 +6700,29 @@ function viewRecent(tok) {
     if (tok !== B.token) return;             // (gone to another page meanwhile)
     setMeta(list.length + ' items');
     updateTiles(list);
-  }).catch(function (e) { if (tok === B.token && !DB.recent) showMsg('COULD NOT LOAD', errText(e)); });
+  }).catch(function (e) { if (tok === B.token && !DB.recent) showFail(e); });
 }
 
 function viewSongs(tok) {
   function draw() {
     if (tok !== B.token) return;
     var total = DB.songsTotal;
+    if (total < 0 && DB.songsErr) {
+      setHead({ title: 'Songs', jp: '曲', meta: '', hideActions: true });
+      showFail(DB.songsErr);
+      return;
+    }
     setHead({ title: 'Songs', jp: '曲', canPlay: total > 0,
-              meta: total < 0 ? 'loading...' : total + '曲' + (DB.songsState === 'loading' ? '  (refreshing)' : '') });
+              meta: total < 0 ? 'loading...' : total + '曲' + (DB.songsState === 'loading' ? '  (refreshing)' : DB.songsErr ? '  (could not be brought up to date)' : '') });
     if (total < 0) { showMsg('LOADING', '読込中'); return; }
     showTable({
       items: DB.songs, total: total,
-      play: function (i) { var s = DB.songs[i]; startQueue({ songs: songIdsFrom(i) }, undefined, s ? { id: s.id, cid: s.cid } : null); },
-      shuffle: function () { startQueue({ songs: randomIds(DB.songs, QUEUE_CHUNK) }, false); }
+      play: function (i) { var s = DB.songs[i]; startSongs(songIdsFrom(i), undefined, s ? { id: s.id, cid: s.cid } : null); },
+      shuffle: function () { startSongs(randomIds(DB.songs, DB.songs.length), true); }
     });
   }
-  draw();
   if (DB.songsState === 'idle') loadSongs(draw);
+  draw();
 }
 
 function viewAlbums(tok) {
@@ -6616,7 +6737,7 @@ function viewAlbums(tok) {
   if (DB.albums) draw(DB.albums, true); else { setHead({ title: 'Albums', jp: 'アルバム', meta: 'loading...', hideActions: true }); showMsg('LOADING', '読込中'); }
   loadAlbums(function (part) { draw(part, false); })
     .then(function (list) { draw(list, true); })
-    .catch(function (e) { if (tok === B.token && !DB.albums) showMsg('COULD NOT LOAD', errText(e)); });
+    .catch(function (e) { if (tok === B.token && !DB.albums) showFail(e); });
 }
 
 function makeArtistRow() {
@@ -6641,7 +6762,7 @@ function viewArtists(tok) {
   if (DB.artists) draw(DB.artists, true); else { setHead({ title: 'Artists', jp: 'アーティスト', meta: 'loading...', hideActions: true }); showMsg('LOADING', '読込中'); }
   loadArtists(function (part) { draw(part, false); })
     .then(function (list) { draw(list, true); })
-    .catch(function (e) { if (tok === B.token && !DB.artists) showMsg('COULD NOT LOAD', errText(e)); });
+    .catch(function (e) { if (tok === B.token && !DB.artists) showFail(e); });
 }
 
 function viewArtist(v, tok) {
@@ -6654,8 +6775,13 @@ function viewArtist(v, tok) {
     DB.artistAlbums[v.id] = list;
     if (tok !== B.token) return;
     setMeta(list.length + ' albums');
-    if (list.length) showTiles(list); else showMsg('NO ALBUMS', 'Nothing by this artist is saved as an album.');
-  }).catch(function (e) { if (tok === B.token) showMsg('COULD NOT LOAD', errText(e)); });
+    if (list.length) showTiles(list); else none();
+  }).catch(function (e) {
+    if (tok !== B.token) return;
+    setMeta('');
+    if (notFound(e)) none(); else showFail(e);
+  });
+  function none() { showMsg('NO ALBUMS', 'Nothing by this artist is saved as an album.'); }
 }
 
 // An artist from Apple Music (reached from search): their photo, their top
@@ -6677,7 +6803,7 @@ function viewCatalogArtist(v, tok) {
     if (albums.length) { pg.sec('ALBUMS', 'アルバム'); pg.tiles('albums', albums); }
     if (singles.length) { pg.sec('SINGLES & EPS', 'シングル'); pg.tiles('singles', singles); }
     fetchRowFlags(top);
-  }).catch(function (e) { if (tok === B.token) showMsg('COULD NOT LOAD', errText(e)); });
+  }).catch(function (e) { if (tok === B.token) showFail(e); });
 }
 
 // a playlist or an album
@@ -6728,7 +6854,9 @@ function viewCollection(v, tok) {
     .catch(function (e) {
       if (tok !== B.token) return;
       // an empty library playlist answers "not found"
-      if (isPl) draw([], true); else showMsg('COULD NOT LOAD', errText(e));
+      if (isPl && notFound(e)) { draw([], true); return; }
+      setHead({ title: v.name, kind: isPl ? 'PLAYLIST' : 'ALBUM', jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art, meta: '' });
+      showFail(e);
     });
 }
 
@@ -6771,13 +6899,15 @@ var SEARCH_ARTISTS = 8;
 function viewSearch(v, tok) {
   setHead({ title: 'Search: ' + v.term, jp: '検索', meta: 'searching...', hideActions: true });
   showMsg('SEARCHING', '検索中');
-  var sf = storefront();
+  var sf = storefront(), bad = null, badOne = '';
+  // (one of the two may fail and the other still have something to show)
+  function results(p, who) {
+    return p.then(function (d) { return d.results || {}; }, function (e) { bad = bad || e; badOne = who; return {}; });
+  }
   var lib = authorized()
-    ? api('/v1/me/library/search', { term: v.term, types: 'library-songs,library-albums,library-playlists,library-artists', limit: 15 })
-        .then(function (d) { return d.results || {}; }, function () { return {}; })
+    ? results(api('/v1/me/library/search', { term: v.term, types: 'library-songs,library-albums,library-playlists,library-artists', limit: 15 }), 'your library')
     : Promise.resolve({});
-  var cat = api('/v1/catalog/' + sf + '/search', { term: v.term, types: 'artists,songs,albums,playlists', limit: 15 })
-    .then(function (d) { return d.results || {}; }, function () { return {}; });
+  var cat = results(api('/v1/catalog/' + sf + '/search', { term: v.term, types: 'artists,songs,albums,playlists', limit: 15 }), 'Apple Music');
 
   Promise.all([lib, cat]).then(function (res) {
     if (tok !== B.token) return;
@@ -6788,14 +6918,15 @@ function viewSearch(v, tok) {
     var pls = arr(L, 'library-playlists', packTile).concat(arr(C, 'playlists', packTile));
     // the artists: Apple Music's (with their photos and whole catalogue),
     // then any in the library that Apple Music's results did not name
+    // (those always have a place: a common name fills all of them otherwise)
     var artists = arr(C, 'artists', function (x) { return artistTile(x, false); }), named = {};
     artists.forEach(function (a) { named[a.n.toLowerCase()] = 1; });
-    arr(L, 'library-artists', function (x) { return artistTile(x, true); }).forEach(function (a) {
-      if (!named[a.n.toLowerCase()]) artists.push(a);
-    });
-    artists = artists.slice(0, SEARCH_ARTISTS);
+    var mine = arr(L, 'library-artists', function (x) { return artistTile(x, true); })
+      .filter(function (a) { return !named[a.n.toLowerCase()]; }).slice(0, SEARCH_ARTISTS / 2);
+    artists = artists.slice(0, SEARCH_ARTISTS - mine.length).concat(mine);
     var n = artists.length + libSongs.length + catSongs.length + albums.length + pls.length;
-    setMeta(n ? n + ' results' : 'nothing found');
+    if (!n && bad) { setMeta(''); showFail(bad); return; }
+    setMeta(n ? n + ' results' + (bad ? '  (' + badOne + ' did not answer)' : '') : 'nothing found');
     if (!n) { showMsg('NOTHING FOUND', '見つかりません'); return; }
 
     var pg = flowPage();
@@ -6820,6 +6951,7 @@ function renderView() {
   if (!v || !ui.browser) return;
   var tok = ++B.token;
   syncNav();
+  takePlace(v, tok);
   if (!S.music) {
     setHead({ title: 'Music Player', jp: 'ミュージックプレーヤー', meta: '', hideActions: true });
     showMsg('STARTING UP', '起動中');
@@ -6858,6 +6990,7 @@ function renderNavPlaylists() {
   ui.navPlCount.textContent = list.length ? String(list.length) : '';
   if (ui.navPlReset) ui.navPlReset.hidden = !list.length || !store.get('plOrder', null);
   syncNav();
+  cxStats();                                 // (their number, at once: it said -- until the next look, up to 5 s later)
 }
 
 // ---- the listener's own order for the playlists ----
@@ -7065,10 +7198,12 @@ function onListMenu(e) {
 
 function onSearchInput() {
   clearTimeout(B.searchTimer);
+  // (one letter may be the first of many: a little more time. One sign can
+  // also be all there is to type - 嵐 is a band - so it is looked for, too.)
   B.searchTimer = setTimeout(function () {
     var term = ui.search.value.trim();
-    if (term.length < 2) {
-      if (!term && B.view && B.view.kind === 'search') {
+    if (!term) {
+      if (B.view && B.view.kind === 'search') {
         var v = B.hist.pop() || { kind: 'recent' };
         B.view = v;
         renderView();
@@ -7076,7 +7211,7 @@ function onSearchInput() {
       return;
     }
     go({ kind: 'search', term: term });
-  }, 320);
+  }, ui.search.value.trim().length === 1 ? 600 : 320);
 }
 
 // What changed when signing in or out, or when the player first appears.
@@ -7866,6 +8001,11 @@ function floatMove(win) {
   dlog('floating player: ' + win.innerWidth + 'x' + win.innerHeight);
 }
 
+// The small display under the clock. Also a key: a click changes what it shows.
+function meterCanvas() {
+  return h('canvas', { class: 'mpc-viz', 'data-act': 'meter', role: 'button', 'aria-label': 'Change what the small display shows' });
+}
+
 // After a move: fresh pictures for the two displays (a graphics context
 // belongs with its page), and the moving parts started again where the
 // player is now.
@@ -7874,9 +8014,10 @@ function floatFresh() {
   viz.raf = VZ.raf = LY.raf = COVER.raf = 0;          // (a frame asked of the old page never comes)
   viz.last = VZ.last = 0;
   if (ui.viz && ui.viz.parentNode) {
-    var c = h('canvas', { class: 'mpc-viz', 'aria-hidden': 'true' });
+    var c = meterCanvas();
     ui.viz.parentNode.replaceChild(c, ui.viz);
     ui.viz = c;
+    meterTitle();
   }
   if (VZ.gl) { try { var x = VZ.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (e) {} }
   if (ui.vzCanvas && ui.vzCanvas.parentNode) vzNewCanvas();
@@ -7980,6 +8121,7 @@ var ACT = {
   theme: function () { openPanel(); },
   v2: function () { setCx(true); },     // (V1's key back to the terminal)
   addview: function () { doAddCollection(B.view); },
+  again: function () { renderView(); },                  // (a list that could not be loaded: once more)
   plreset: function () { store.del('plOrder'); renderNavPlaylists(); notice('PLAYLISTS BACK IN APPLE MUSIC\'S ORDER', true); },
   nowmenu: function () {                 // the "+ ADD" on the song display: the menu for the song that is playing
     var it = nowItem();
@@ -8065,6 +8207,7 @@ var ACT = {
       }
     } catch (e) {}
     setTimeout(refreshModes, 60);
+    setTimeout(queueMore, 400);              // (in the other order this song may be near the end)
   },
   repeat: function () {
     var m = S.music, mk = MK();
@@ -8751,7 +8894,7 @@ function cxSecond() {
 function cxStats() {
   if (!CX.on || !ui.cxStats) return;
   var n = {
-    songs: DB.songsTotal || (DB.songs ? DB.songs.length : 0),
+    songs: DB.songsTotal > 0 ? DB.songsTotal : (DB.songs ? DB.songs.length : 0),     // (-1: not known yet)
     albums: DB.albums ? DB.albums.length : 0,
     artists: DB.artists ? DB.artists.length : 0,
     pls: navPlItems().length
@@ -8903,7 +9046,7 @@ function buildApp() {
 
   // ---- deck ----
   ui.time = h('button', { class: 'mpc-time', 'data-act': 'timemode', title: 'Click to switch between elapsed and remaining time', type: 'button', text: '--:--' });
-  ui.viz = h('canvas', { class: 'mpc-viz', 'data-act': 'meter', role: 'button', 'aria-label': 'Change what the small display shows' });
+  ui.viz = meterCanvas();
   meterTitle();
   var clockLcd = h('div', { class: 'mpc-lcd mpc-clock' },
     h('div', { class: 'mpc-state' }, svg(I.play, 's-play'), svg(I.pause, 's-pause'), svg(I.stop, 's-stop')),
@@ -9019,6 +9162,10 @@ function buildApp() {
   ui.bBody.addEventListener('contextmenu', onBodyMenu);
   ui.bBody.addEventListener('scroll', closeMenu, { passive: true });
   ui.bBody.addEventListener('scroll', heroFold, { passive: true });
+  ui.bBody.addEventListener('scroll', notePlace, { passive: true });
+  ['wheel', 'pointerdown', 'touchstart'].forEach(function (n) {       // (scrolled by hand: no longer held where it was)
+    ui.bBody.addEventListener(n, function () { B.place = null; }, { passive: true });
+  });
   head.addEventListener('wheel', heroWheel, { passive: false });
   cols.addEventListener('wheel', heroWheel, { passive: false });
   // the keys' width (the folded name stops short of them) and the fold's
@@ -9648,9 +9795,22 @@ function moveSel(delta) {
   return true;
 }
 
+// One of the function keys, F1 to F8: what the key of that name on the
+// terminal's rail does (the classic layout has no rail; the keys work there
+// too, but for F1: folding the library away is the terminal's own). F6, F7
+// and F8 also lead back from where they went.
+function fnKey(n) {
+  if (n === 6) { if (S.panelOpen) closePanel(); else openPanel(); return; }
+  if (n === 7) { setMode(S.mode === 'apple' ? 'full' : 'apple'); return; }
+  if (n === 8) { setMode(S.mode === 'full' ? 'compact' : 'full'); return; }
+  if (S.mode === 'apple' || S.panelOpen) return;
+  if (n === 1) { if (S.mode === 'full') cxLib(); }
+  else ACT[['lyr', 'viz', 'pl', 'vizbig'][n - 2]]();
+}
 function onKey(e) {
   var typing = false, t = e.target, tag = (t && t.tagName) || '';
   if (ui.cxBoot) cxBootEnd(false);        // (any key skips the terminal's start-up sequence)
+  B.place = null;                         // (and lets go of a list held at its old place: takePlace)
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) typing = true;
 
   if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.key === 'm' || e.key === 'M')) {
@@ -9672,6 +9832,14 @@ function onKey(e) {
       onSearchInput();
       return;
     }
+  }
+  // F1 to F8 are the keys down the terminal's left side, also while something
+  // is being typed. They never reach the browser: its own F5 would load the
+  // page again, and that stops the music.
+  if (/^F[1-8]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!e.repeat) fnKey(+e.key.charAt(1));
+    return;
   }
   if (S.mode === 'apple' || S.panelOpen) {
     // (what is typed into the settings panel's own box stays there)
@@ -9802,7 +9970,10 @@ whenBody(function () {
   // Apple's player never came up (no network when the app started, say):
   // load the page again once the network is back, or every so often, at most
   // three times in a row
-  window.addEventListener('online', function () { if (!S.music) location.reload(); });
+  window.addEventListener('online', function () {
+    if (!S.music) location.reload();
+    else if (B.failed === B.token) setTimeout(function () { if (B.failed === B.token) renderView(); }, 1500);      // (the network says so a little early)
+  });
   setTimeout(function retry() {
     if (S.music) { try { sessionStorage.removeItem('mp.reloads'); } catch (e) {} return; }
     var n = 0;
@@ -9848,7 +10019,7 @@ window.__mp = {
     font: editFontPicked, noFont: editNoFont, file: skinFile, importSkin: importSkin, remove: deleteTheme, fileName: fileNameFor },
   cover: COVER, coverPalette: coverPalette, nowPlaying: NP, hostMessage: onHostMessage,
   recover: RC, playbackError: onPlaybackError, recoverNote: rcNote, recoverWatch: rcWatch, recoverStreak: rcStreak, recoverAsked: rcAsked,
-  startQueue: startQueue, jumpTo: jumpTo, itemIs: itemIs, placeOf: placeOf, starting: starting, recoverTick: rcTick, renderQueue: renderQueue,
+  bindMusic: bindMusic, startQueue: startQueue, queueMore: queueMore, jumpTo: jumpTo, itemIs: itemIs, placeOf: placeOf, starting: starting, recoverTick: rcTick, renderQueue: renderQueue,
   areas: AREAS, areaPhoto: areaPhoto, areaLayers: function () { return ui.ar; }, viewOf: viewOf, areaBox: areaBox, framer: { at: frameAt, zoom: frameZoom },
   tempo: TEMPO, tempoOf: tempoOf, tempoAnalyse: tempoAnalyse, tempoDecode: tempoDecode, tempoMono: tempoMono,
   net: NET, netGet: netGet, songInfo: songInfo, songsByIsrc: songsByIsrc, songs: SONGS,

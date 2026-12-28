@@ -154,7 +154,8 @@ $cscArgs = @(
     $src,
     (Join-Path $here 'src\AudioTap.cs'),     # sound capture for the visualizer
     (Join-Path $here 'src\NowPlaying.cs'),   # the "now playing" card, and Discord
-    (Join-Path $here 'src\ControlPipe.cs')   # commands from Focus, the focus clock
+    (Join-Path $here 'src\ControlPipe.cs'),  # commands from Focus, the focus clock
+    (Join-Path $here 'src\ThemeBackup.cs')   # a spare copy of the listener's own themes
 )
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compile failed (csc exit code $LASTEXITCODE)." }

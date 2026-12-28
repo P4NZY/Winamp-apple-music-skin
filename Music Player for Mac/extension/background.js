@@ -18,7 +18,8 @@
 //   page -> here   {kind:'tap', on:true}     the visualizer wants sound (about once a second)
 //   here -> page   {kind:'pcm', b64}         a stretch of sound
 //                  {kind:'tapstate', s}      on | off | click | busy | failed|<why>
-// and one-off messages from it: {kind:'resize', left, top, width, height}, {kind:'focus'},
+// and one-off messages from it: {kind:'compact', width, height, ...} and
+// {kind:'restore', was} (see "the player's window"), {kind:'focus'},
 // and {kind:'net', url} - a GET from Deezer's public catalogue for the
 // recommendations (see "Recommendations" in skin.js), answered {status, text}.
 // The page may only talk to Apple; this side may also ask api.deezer.com
@@ -77,17 +78,49 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     netAsk(msg.url).then(sendResponse);
     return true;                                  // (the answer comes later)
   }
-  if (msg.kind === 'resize') {
-    var o = { state: 'normal' };
-    ['left', 'top', 'width', 'height'].forEach(function (k) {
-      if (typeof msg[k] === 'number' && isFinite(msg[k])) o[k] = Math.round(msg[k]);
-    });
-    quiet(chrome.windows.update(sender.tab.windowId, o));
-  } else if (msg.kind === 'focus') {
+  if (msg.kind === 'compact' || msg.kind === 'restore') {
+    (msg.kind === 'compact' ? compactWindow(sender.tab, msg) : restoreWindow(sender.tab.windowId, msg.was))
+      .then(sendResponse, function () { sendResponse(null); });
+    return true;
+  }
+  if (msg.kind === 'focus') {
     quiet(chrome.tabs.update(sender.tab.id, { active: true }));
     quiet(chrome.windows.update(sender.tab.windowId, { focused: true }));
   }
 });
+
+// ---- the player's window: small for the compact player, and back ----
+// Where the window is and how large comes from the browser (chrome.windows).
+// The page cannot be asked: Brave makes up what a page reads in
+// window.screenX, outerWidth and so on, so that sites cannot recognise a
+// computer by it. (Trusting those, the window came back in the corner of the
+// screen, and a title bar shorter, every time.)
+
+// Make the window's inside msg.width x msg.height. innerWidth, innerHeight: what
+// it measures now, for the size of the frame around it (title bar, edges) -
+// unless that is known (msg.frame). The page counts in its own pixels, which
+// are larger when it is zoomed. Answers with the window as it was, and the frame.
+function compactWindow(tab, msg) {
+  var ok = ['width', 'height', 'innerWidth', 'innerHeight'].every(function (k) { return msg[k] > 0 && msg[k] < 20000; });
+  if (!ok) return Promise.resolve(null);
+  var zoom = chrome.tabs.getZoom(tab.id).then(function (z) { return z > 0 ? z : 1; }, function () { return 1; });
+  return Promise.all([chrome.windows.get(tab.windowId), zoom]).then(function (r) {
+    var w = r[0], z = r[1], f = msg.frame;
+    if (!(f && f[0] >= 0 && f[1] >= 0)) f = [w.width - msg.innerWidth * z, w.height - msg.innerHeight * z];
+    return chrome.windows.update(tab.windowId, {
+      state: 'normal', width: Math.round(msg.width * z + f[0]), height: Math.round(msg.height * z + f[1])
+    }).then(function () {
+      return { was: { left: w.left, top: w.top, width: w.width, height: w.height, state: w.state }, frame: f };
+    });
+  });
+}
+function restoreWindow(id, was) {
+  var o = { state: 'normal' };
+  ['left', 'top', 'width', 'height'].forEach(function (k) { if (was && isFinite(was[k])) o[k] = Math.round(was[k]); });
+  return chrome.windows.update(id, o).then(function () {
+    if (was && (was.state === 'maximized' || was.state === 'fullscreen')) return chrome.windows.update(id, { state: was.state });
+  }).then(function () { return true; });
+}
 
 // ---- Deezer, for the recommendations ----
 var NET = { host: 'api.deezer.com', most: 4, busy: 0, wait: [] };
@@ -331,8 +364,13 @@ var HELPER = {
   waiting: [],                  // pages waiting to hear that
   tabs: {},                     // the player pages using it
   keep: {},                     // the pages' newest settings, for a helper started again
-  missing: false                // it did not start (not installed): not tried again
+  missing: false,               // it did not start (not installed): not tried again
+  upAt: 0,                      // when it last answered
+  tries: 0, timer: 0            // starting it again (helperAgain)
 };
+// If it goes away while a player is open, it is started again after these (ms).
+// (All shorter than the 30 s after which the browser puts this script to sleep.)
+var HELPER_WAITS = [1000, 5000, 15000, 25000, 25000];
 
 function fromPageForHelper(tab, msg, reply) {
   HELPER.tabs[tab] = true;
@@ -362,8 +400,11 @@ function helperLink() {
   port.onMessage.addListener(function (m) {
     if (HELPER.port !== port || !m || typeof m.t !== 'string') return;
     if (m.t.lastIndexOf('caps|', 0) === 0) {
+      var asked = HELPER.waiting.length;
       HELPER.caps = m.t.slice(5, 60).replace(/[^a-z,]+/g, '');
+      HELPER.upAt = Date.now();
       helperAnswer(HELPER.caps);
+      if (!asked) helperToPages('caps|' + HELPER.caps);       // (started again: the pages tell it the song and the settings)
     } else if (m.t.lastIndexOf('discord|', 0) === 0) helperToPages(m.t.slice(0, 40));
     // a command from another program on this Mac (Focus): to the player page
     else if (m.t.lastIndexOf('ctl|', 0) === 0) helperToPages(m.t.slice(0, 400));
@@ -374,13 +415,12 @@ function helperLink() {
     var was = HELPER.caps !== null;
     HELPER.port = null;
     HELPER.caps = null;
-    if (!was) {
-      // it never answered: not installed (an older install.sh), or it would not start
-      HELPER.missing = true;
-      console.warn('Music Player: the helper did not start' + (why ? ': ' + why : ''));
-    }
     helperAnswer('');
-    if (was) helperToPages('caps|');              // it went away: the pages stop offering the card and Discord
+    if (was && Date.now() - HELPER.upAt > 120000) HELPER.tries = 0;      // (it had been well for a while)
+    if (HELPER.upAt) { helperAgain(why); return; }
+    // it never answered: not installed (an older install.sh), or it would not start
+    HELPER.missing = true;
+    console.warn('Music Player: the helper did not start' + (why ? ': ' + why : ''));
   });
   try {
     port.postMessage({ t: 'hello' });
@@ -388,6 +428,22 @@ function helperLink() {
     Object.keys(HELPER.keep).forEach(function (k) { port.postMessage({ t: HELPER.keep[k] }); });
   } catch (e) {}
   return port;
+}
+
+// It went away while a player is open (it crashed, or something ended it): it
+// is started again, at once and then less and less often. The pages hear of it
+// only if that does not help: they stop offering the card and Discord then.
+function helperAgain(why) {
+  clearTimeout(HELPER.timer);
+  if (HELPER.tries >= HELPER_WAITS.length) {
+    console.warn('Music Player: the helper keeps going away' + (why ? ': ' + why : ''));
+    HELPER.tries = 0;
+    helperToPages('caps|');
+    return;
+  }
+  HELPER.timer = setTimeout(function () {
+    if (!HELPER.port && Object.keys(HELPER.tabs).length) helperLink();
+  }, HELPER_WAITS[HELPER.tries++]);
 }
 
 function helperAnswer(caps) {
@@ -407,6 +463,7 @@ function helperForget(id) {
   if (!HELPER.tabs[id]) return;
   delete HELPER.tabs[id];
   if (Object.keys(HELPER.tabs).length) return;
+  clearTimeout(HELPER.timer);
   var p = HELPER.port;
   HELPER.port = null;
   HELPER.caps = null;
