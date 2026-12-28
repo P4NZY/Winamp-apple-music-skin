@@ -35,7 +35,10 @@
   if (location.hash === '#mp-show') {
     try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
   }
-  var before = null;          // the window as it was before going compact
+  var small = null;           // the compact player's size, [w, h] (null: it is not compact)
+  var before = null;          // the window as it was before that
+  var frame = null;           // the size of what the browser puts around the page
+  var fitting = false, fitAgain = false, fitTries = 0;
   var port = null;            // to background.js, for the sound
   var askAt = 0;
   var eqNow = '';             // the newest eq|... from the skin
@@ -49,7 +52,44 @@
       if (p && typeof p.catch === 'function') p.catch(noop);
     } catch (e) {}            // (the extension was reloaded: this page has to be reloaded too)
   }
-  function resize(o) { toExtension(Object.assign({ kind: 'resize' }, o)); }
+  // the same, with an answer (null: none came)
+  function askExtension(o, then) {
+    try {
+      chrome.runtime.sendMessage(o, function (r) {
+        if (chrome.runtime.lastError) r = null;           // (read, or the browser complains)
+        then(r || null);
+      });
+    } catch (e) { then(null); }
+  }
+  // Bring the window to the size that is wanted now. One request at a time;
+  // what is wanted may change meanwhile, so it looks again when one is done.
+  function fitWindow() {
+    if (fitting) { fitAgain = true; return; }
+    var to = small;
+    if (!to && !before) return;
+    fitting = true;
+    if (to) {
+      askExtension({ kind: 'compact', width: to[0], height: to[1], frame: frame, innerWidth: window.innerWidth, innerHeight: window.innerHeight }, function (r) {
+        if (r) { before = before || r.was; frame = r.frame; }
+        done();
+      });
+    } else {
+      askExtension({ kind: 'restore', was: before }, done);
+      before = null;
+    }
+    function done() {
+      fitting = false;
+      if (fitAgain) { fitAgain = false; fitWindow(); return; }
+      // is it that size now? (leaving full screen takes a while, and the frame is another one then)
+      if (to) setTimeout(function () {
+        if (small !== to || fitting || fitTries < 1) return;
+        if (Math.abs(window.innerWidth - to[0]) < 3 && Math.abs(window.innerHeight - to[1]) < 3) return;
+        fitTries--;
+        frame = null;
+        fitWindow();
+      }, fitTries > 1 ? 400 : 1500);
+    }
+  }
   function toPage(text) { window.postMessage({ __mpFromHost: text }, location.origin); }
 
   // what the helper says (through background.js)
@@ -80,12 +120,13 @@
       if (p[1] === '1' && p.length >= 4) {
         var w = +p[2], h = +p[3];
         if (!(w > 0 && h > 0)) return;
-        if (!before) before = { left: window.screenX, top: window.screenY, width: window.outerWidth, height: window.outerHeight };
-        // the window's frame (title bar, edges) comes on top of the inside
-        resize({ width: w + (window.outerWidth - window.innerWidth), height: h + (window.outerHeight - window.innerHeight) });
-      } else if (p[1] === '0' && before) {
-        resize(before);
-        before = null;
+        if (!small) frame = null;               // (measured afresh: another screen, another browser setting)
+        small = [w, h];
+        fitTries = 2;
+        fitWindow();
+      } else if (p[1] === '0' && small) {
+        small = null;
+        fitWindow();
       }
     } else if (p[0] === 'tap') {
       if (p[1] !== '1') { askAt = 0; return; }

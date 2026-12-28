@@ -14,6 +14,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -144,7 +145,7 @@ namespace MusicPlayerApp
         const string AppOrigin = "https://music.apple.com/";
 
         readonly Options opts;
-        readonly WebView2 web;
+        WebView2 web;               // (another one after the engine died, see EngineGone)
         readonly string appDir, uiDir, dataDir, statePath;
         readonly StringBuilder testLog = new StringBuilder();
 
@@ -155,6 +156,7 @@ namespace MusicPlayerApp
         bool fullMaximized;
         bool hasCompactPos;
         Point compactPos;
+        bool wasMaximized;          // whether the window is maximised, or was when it was minimised
 
         // title bar colours (RRGGBB), last ones the page asked for
         bool darkScheme = true;     // what the page sees as prefers-color-scheme
@@ -185,20 +187,43 @@ namespace MusicPlayerApp
             if (opts.Width > 0 && opts.Height > 0) ClientSize = new Size(opts.Width, opts.Height);
             BackColor = FromRgb(captionRgb);
 
+            AddWebView();
+            reloadTimer = Once(ReloadNow);
+            engineTimer = Once(NewEngine);
+            againTimer = Once(LoadAgain);
+
+            Load += OnLoad;
+            // Windows asks every program before it shuts down, and any of them may
+            // stop it: this window is then "closing", and stays. So that saves the
+            // state, and nothing is switched off before the window has closed.
+            FormClosing += delegate { SaveState(); };
+            FormClosed += OnGone;
+            Resize += delegate
+            {
+                if (WindowState == FormWindowState.Minimized) return;
+                wasMaximized = WindowState == FormWindowState.Maximized;
+                // (in a moment: Windows Forms is still putting the window back, and
+                // would undo a size it is given here)
+                if (whenBack != null) BeginInvoke((Action)delegate { if (whenBack != null) whenBack(); });
+            };
+        }
+
+        void AddWebView()
+        {
             web = new WebView2();
             web.Dock = DockStyle.Fill;
             // a file dropped on the window would otherwise replace the player with that file
             web.AllowExternalDrop = false;
             web.DefaultBackgroundColor = BackColor;
             Controls.Add(web);
+        }
 
-            Load += OnLoad;
-            FormClosing += OnClosing;
-            Resize += delegate
-            {
-                if (!pendingCompact.IsEmpty && WindowState != FormWindowState.Minimized)
-                    EnterCompact(pendingCompact.Width, pendingCompact.Height);
-            };
+        // A timer that does something once each time it is started.
+        static System.Windows.Forms.Timer Once(Action what)
+        {
+            var t = new System.Windows.Forms.Timer();
+            t.Tick += delegate { t.Stop(); what(); };
+            return t;
         }
 
         // A test run must not steal focus from whatever the user is doing.
@@ -214,6 +239,30 @@ namespace MusicPlayerApp
 
         async void OnLoad(object sender, EventArgs e)
         {
+            if (!opts.IsTestRun) await KeepThemes();
+            await StartEngine();
+        }
+
+        // The listener's own themes are in the engine's profile: before that is
+        // opened, a copy of them is put aside (see ThemeBackup.cs). Whatever goes
+        // wrong, the player starts.
+        async Task KeepThemes()
+        {
+            string said;
+            try
+            {
+                string profile = Path.Combine(dataDir, "WebView2", "EBWebView", "Default"), folder = Path.Combine(dataDir, "Theme backups");
+                Task<string> copy = Task.Run(delegate { return ThemeBackup.Make(profile, folder, DateTime.Now, 3000); });
+                said = await Task.WhenAny(copy, Task.Delay(5000)) == copy ? copy.Result : "themes: no spare copy (the disk does not answer)";
+            }
+            catch (Exception ex) { said = "themes: no spare copy (" + ex.Message + ")"; }
+            if (said != null) WriteLog(said);
+        }
+
+        async Task StartEngine()
+        {
+            WebView2 mine = web;
+            lastEngineStart = DateTime.UtcNow;
             try
             {
                 string css = File.ReadAllText(Path.Combine(uiDir, "player.css"), Encoding.UTF8);
@@ -254,7 +303,9 @@ namespace MusicPlayerApp
                 await web.EnsureCoreWebView2Async(env);
 
                 CoreWebView2 core = web.CoreWebView2;
+                core.ProcessFailed += OnProcessFailed;
                 core.Settings.IsStatusBarEnabled = false;
+                NoBrowserKeys(core.Settings);
                 core.Profile.PreferredColorScheme = darkScheme
                     ? CoreWebView2PreferredColorScheme.Dark
                     : CoreWebView2PreferredColorScheme.Light;
@@ -267,26 +318,49 @@ namespace MusicPlayerApp
 
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
                 core.WebMessageReceived += OnWebMessage;
-                if (!opts.IsTestRun)
+                if (control == null && !opts.IsTestRun)
                     control = new ControlPipe(SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext(),
                         delegate(string m) { try { web.CoreWebView2.PostWebMessageAsString(m); } catch { } });
                 core.NewWindowRequested += OnNewWindow;
                 core.NavigationStarting += OnNavigationStarting;
+                core.ContentLoading += OnContentLoading;
                 core.NavigationCompleted += OnNavigationCompleted;
                 core.NavigationCompleted += delegate { seenSent = -1; SendCaps(); };   // a new page: tell it again
-                core.ProcessFailed += OnProcessFailed;
                 core.Navigate(opts.Url);
-                StartSeenWatch();
-                WriteLog("app started");
+                WriteLog(seenTimer == null ? "app started" : "engine: started again");
+                if (seenTimer == null) StartSeenWatch();
             }
             catch (Exception ex)
             {
+                if (mine != web || IsDisposed) return;       // (another one has been started since, or the window is closed)
+                if (seenTimer != null || engineTimer.Enabled)
+                {
+                    // it has been running before: keep trying
+                    WriteLog("engine: could not be started (" + ex.Message + ")");
+                    EngineGone();
+                    return;
+                }
                 if (opts.Result != null) TryWrite(opts.Result + ".err", ex.ToString());
                 if (!opts.IsTestRun)
                     MessageBox.Show(this, "Music Player could not start.\n\n" + ex.Message, "Music Player",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
+        }
+
+        // The browser's own keys and gestures have no place in the player: F5 or
+        // Ctrl+R would load the page again (the music stops, the queue is gone), F12,
+        // Ctrl+P and Ctrl+F open the browser's own windows, zooming cuts the compact
+        // player off, a swipe goes back a page. The keys for typing are not among them
+        // (Ctrl+C, X, V, A and Z, Home, End, Page Up and Down), and the page still gets
+        // every key: Ctrl+M and the player's others work as before.
+        // (One by one: an older engine may not know them all.)
+        static void NoBrowserKeys(CoreWebView2Settings s)
+        {
+            try { s.AreBrowserAcceleratorKeysEnabled = false; } catch { }
+            try { s.IsZoomControlEnabled = false; } catch { }
+            try { s.IsPinchZoomEnabled = false; } catch { }
+            try { s.IsSwipeNavigationEnabled = false; } catch { }
         }
 
         // If the page's process dies, bring the player back instead of leaving a
@@ -298,19 +372,12 @@ namespace MusicPlayerApp
         void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
         {
             WriteLog("engine: process failed (" + e.ProcessFailedKind + ")");
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) { EngineGone(); return; }
             if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
             double since = (DateTime.UtcNow - lastCrashReload).TotalSeconds;
             if (since >= 15) { ReloadNow(); return; }
-            if (reloadTimer != null) return;                 // one is waiting already
-            reloadTimer = new System.Windows.Forms.Timer();
+            if (reloadTimer.Enabled) return;                 // one is waiting already
             reloadTimer.Interval = (int)Math.Max(500, (15 - since) * 1000);
-            reloadTimer.Tick += delegate
-            {
-                reloadTimer.Stop();
-                reloadTimer.Dispose();
-                reloadTimer = null;
-                ReloadNow();
-            };
             reloadTimer.Start();
         }
 
@@ -318,6 +385,100 @@ namespace MusicPlayerApp
         {
             lastCrashReload = DateTime.UtcNow;
             try { web.CoreWebView2.Reload(); } catch { }
+        }
+
+        // If the engine's main process dies, everything of it is gone, and the
+        // control that showed the page cannot be used any more: a new one takes its
+        // place and starts a new engine. That happens a moment later, when Windows
+        // has cleared up after the old one, and at most once every 30 s, however
+        // often it dies.
+        readonly System.Windows.Forms.Timer reloadTimer, engineTimer;
+        DateTime lastEngineStart;
+
+        void EngineGone()
+        {
+            if (discord != null) discord.Show(null);         // (the music has stopped)
+            Notice("The browser engine inside the player has stopped.\n\nIt is being started again.");
+            double since = (DateTime.UtcNow - lastEngineStart).TotalSeconds;
+            engineTimer.Interval = (int)Math.Max(1500, Math.Min(30000, (30 - since) * 1000));
+            engineTimer.Start();
+        }
+
+        async void NewEngine()
+        {
+            reloadTimer.Stop();
+            againTimer.Stop();
+            unreached = false;
+            try { if (feed != null) feed.Stop(); } catch { }
+            WebView2 old = web;
+            AddWebView();
+            if (notice != null) notice.BringToFront();
+            Controls.Remove(old);
+            try { old.Dispose(); } catch { }
+            await StartEngine();
+        }
+
+        // ---------------------------------------------- Apple's page out of reach --
+        // Opened before the Wi-Fi is there, say, the engine shows an error page of its
+        // own and leaves it at that, and the skin (which has its own ways to get a page
+        // back) is not on it. So the window says what is wrong, and asks for the page
+        // again every few seconds, and as soon as something changes in the network.
+        // Only while such an error page is there instead of music.apple.com: a page
+        // that did load is never loaded again from here, and sign-in pages are left alone.
+        readonly System.Windows.Forms.Timer againTimer;
+        string goingTo = "";                    // the last page that was asked for
+        bool unreached;                         // an error page is there instead
+        Label notice;
+
+        void OnContentLoading(object sender, CoreWebView2ContentLoadingEventArgs e)
+        {
+            bool failed = e.IsErrorPage && !opts.IsTestRun && goingTo.StartsWith(AppOrigin, StringComparison.OrdinalIgnoreCase);
+            if (failed && !unreached)
+            {
+                WriteLog("page: Apple Music cannot be reached, trying again every few seconds");
+                try
+                {
+                    NetworkChange.NetworkAddressChanged -= OnNetworkChange;
+                    NetworkChange.NetworkAddressChanged += OnNetworkChange;
+                }
+                catch { }
+            }
+            if (!failed && unreached) WriteLog("page: Apple Music can be reached again");
+            unreached = failed;
+            if (failed) { againTimer.Interval = 5000; againTimer.Start(); }
+            Notice(failed ? "Apple Music can't be reached.\n\nCheck the internet connection. The player tries again by itself every few seconds." : "");
+        }
+
+        void LoadAgain()
+        {
+            if (!unreached) return;
+            try { web.CoreWebView2.Navigate(goingTo); } catch { againTimer.Start(); }
+        }
+
+        // (on another thread, and usually a few times in a row; the network says that
+        // it is back a little early)
+        void OnNetworkChange(object sender, EventArgs e)
+        {
+            try { BeginInvoke((Action)delegate { if (againTimer.Enabled) againTimer.Interval = 1000; }); } catch { }
+        }
+
+        // A few words over the page, where there is none to say them ("" = none).
+        void Notice(string text)
+        {
+            if (notice == null)
+            {
+                if (text.Length == 0) return;
+                notice = new Label();
+                notice.Dock = DockStyle.Fill;
+                notice.TextAlign = ContentAlignment.MiddleCenter;
+                notice.Font = new Font("Segoe UI", Px(15), GraphicsUnit.Pixel);
+                Controls.Add(notice);
+            }
+            notice.Text = text;
+            notice.BackColor = BackColor;
+            notice.ForeColor = FromRgb(textRgb);
+            notice.Visible = text.Length > 0;
+            if (text.Length > 0) notice.BringToFront();
         }
 
         static bool IsAppleHost(Uri u)
@@ -346,7 +507,12 @@ namespace MusicPlayerApp
             Uri u;
             if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out u)) { e.Cancel = true; return; }
             if (u.Scheme == "about" || u.Scheme == "data") return;
-            if ((u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp) && IsAppleHost(u)) return;
+            if ((u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp) && IsAppleHost(u))
+            {
+                goingTo = e.Uri;
+                againTimer.Stop();
+                return;
+            }
             e.Cancel = true;
             if (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp)
             {
@@ -370,33 +536,76 @@ namespace MusicPlayerApp
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
         // ------------------------------------------- compact player on top --
-        // With "keep on top" on, the compact player stays above every other
-        // window - a fullscreen browser, a game in windowed-fullscreen mode -
-        // by putting itself back on top whenever something else took the top
-        // spot. It never takes the keyboard focus doing so. (A game in true
-        // "exclusive" fullscreen owns the whole screen; no ordinary window can
-        // be shown over it.)
+        // With "keep on top" on, the compact player is a "topmost" window: above
+        // every ordinary one. A window that covers the whole screen - a fullscreen
+        // browser, a game in windowed-fullscreen mode - can be topmost too and take
+        // the spot above it; the player then puts itself back in front of that one.
+        // Only then, and no further: a menu that opens over the player, or another
+        // window that is kept on top, stays in front. It never takes the keyboard
+        // focus doing so. (A game in true "exclusive" fullscreen owns the whole
+        // screen; no ordinary window can be shown over it.)
         delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
         [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint evMin, uint evMax, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
         [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
         WinEventProc fgProc;                    // (kept in a field so it is not collected while Windows holds it)
         IntPtr fgHook;
         System.Windows.Forms.Timer fgLater;
+
+        // (Only when it changes: setting TopMost also activates the window, and the page
+        // says all this again each time it loads, perhaps behind a game.)
+        void SetOnTop(bool on) { if (TopMost != on) TopMost = on; }
 
         void KeepOnTop()
         {
             if (!compact || !wantOnTop || !Visible || WindowState == FormWindowState.Minimized) return;
             try
             {
+                IntPtr after = new IntPtr(-1);       // HWND_TOPMOST
                 if (!TopMost) TopMost = true;
-                // HWND_TOPMOST; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+                else if ((GetWindowLong(Handle, -20 /* GWL_EXSTYLE */) & 0x00000008 /* WS_EX_TOPMOST */) != 0)
+                {
+                    IntPtr filler = ScreenFillerAbove();
+                    if (filler == IntPtr.Zero) return;
+                    // just in front of it: behind whatever is in front of that already
+                    IntPtr next = GetWindow(filler, 3 /* GW_HWNDPREV */);
+                    if (next != IntPtr.Zero) after = next;
+                }
+                // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+                SetWindowPos(Handle, after, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
             }
             catch { }
         }
 
-        System.Windows.Forms.Timer seenTimer, reloadTimer;
+        // The frontmost window above the player that covers a whole screen the
+        // player is on, if there is one.
+        IntPtr ScreenFillerAbove()
+        {
+            IntPtr found = IntPtr.Zero, h = GetWindow(Handle, 3 /* GW_HWNDPREV */);
+            for (int i = 0; i < 3000 && h != IntPtr.Zero; i++, h = GetWindow(h, 3))
+            {
+                RECT r;
+                uint pid;
+                int cloaked;
+                if (!IsWindowVisible(h) || !GetWindowRect(h, out r) || !FillsAScreen(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), Bounds)) continue;
+                GetWindowThreadProcessId(h, out pid);
+                if (pid == myPid || (DwmGetWindowAttribute(h, 14 /* DWMWA_CLOAKED */, out cloaked, 4) == 0 && cloaked != 0)) continue;
+                found = h;
+            }
+            return found;
+        }
+
+        static bool FillsAScreen(Rectangle window, Rectangle me)
+        {
+            window.Inflate(2, 2);                // (some games leave a row of pixels out)
+            foreach (Screen s in Screen.AllScreens)
+                if (window.Contains(s.Bounds) && s.Bounds.IntersectsWith(me)) return true;
+            return false;
+        }
+
+        System.Windows.Forms.Timer seenTimer;
         int seenSent = -1;                      // -1 nothing sent yet, else 0 / 1
         readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
 
@@ -539,7 +748,7 @@ namespace MusicPlayerApp
 
                 case "ontop":   // ontop|0/1
                     wantOnTop = p.Length >= 2 && p[1] == "1";
-                    TopMost = compact && wantOnTop;
+                    SetOnTop(compact && wantOnTop);
                     KeepOnTop();
                     break;
 
@@ -859,10 +1068,13 @@ namespace MusicPlayerApp
 
         // ------------------------------------------------------------ compact mode
 
+        int newDpi;                             // (while Windows is changing the scale, see OnNewScale)
+
         double DpiScale
         {
             get
             {
+                if (newDpi > 0) return newDpi / 96.0;
                 try { if (IsHandleCreated) return GetDpiForWindow(Handle) / 96.0; } catch { }
                 return 1.0;
             }
@@ -870,7 +1082,9 @@ namespace MusicPlayerApp
 
         int Px(int cssPx) { return (int)Math.Round(cssPx * DpiScale); }
 
-        Size pendingCompact = Size.Empty;       // asked for while minimised: done when the window comes back
+        Action whenBack;                        // asked for while minimised: done when the window comes back
+        Size compactCss, compactSize;           // what the page asked for, and how large the window came out for that
+        bool placing;                           // the window is being put somewhere by the code below
 
         void EnterCompact(int width, int height)
         {
@@ -878,51 +1092,143 @@ namespace MusicPlayerApp
             {
                 // not now: changing the window would bring it back on screen,
                 // perhaps in the middle of a game
-                pendingCompact = new Size(width, height);
+                whenBack = delegate { EnterCompact(width, height); };
                 return;
             }
-            pendingCompact = Size.Empty;
+            whenBack = null;
+            compactCss = new Size(width, height);
             bool entering = !compact;
             if (entering)
             {
                 fullMaximized = WindowState == FormWindowState.Maximized;
-                fullBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-                if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
-                compact = true;
+                fullBounds = NormalBounds;
             }
+            if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+            compact = true;
+            if (MaximizeBox) MaximizeBox = false;       // (it is as large as what is in it)
 
-            // the transport row needs about 470 px; do not let it be squeezed
-            MinimumSize = new Size(Px(486), Px(200));
-            Size wanted = new Size(Px(width), Px(height));
-            if (ClientSize != wanted) ClientSize = wanted;
-
-            if (entering && hasCompactPos) Location = compactPos;
-            KeepOnScreen();
-            TopMost = wantOnTop;
+            // first to its place, small, so that it is on the screen it belongs to:
+            // that one's scale decides how many pixels its size comes to
+            if (entering && hasCompactPos) Place(new Rectangle(compactPos, new Size(486, 200)));
+            SizeCompact(true);
+            SetOnTop(wantOnTop);
             KeepOnTop();
         }
 
         void LeaveCompact()
         {
-            pendingCompact = Size.Empty;
+            if (compact && WindowState == FormWindowState.Minimized) { whenBack = LeaveCompact; return; }      // (as above)
+            whenBack = null;
             if (!compact) return;
-            compactPos = Location;
+            compactPos = NormalBounds.Location;
             hasCompactPos = true;
+            if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
             compact = false;
-            TopMost = false;
-            Bounds = fullBounds;
-            MinimumSize = new Size(Px(520), Px(420));
+            MaximizeBox = true;
+            SetOnTop(false);
+            Place(fullBounds);
             if (fullMaximized) WindowState = FormWindowState.Maximized;
             KeepOnScreen();
         }
 
+        // Makes the window so large that the page gets the size it asked for, in the
+        // pixels of the screen it is on. (Not with ClientSize: for that, Windows Forms
+        // reckons with the frame of the main screen's scale, whichever screen it is.)
+        void SizeCompact(bool keepOnScreen)
+        {
+            for (int i = 0; i < 5; i++)         // (the frame may change with the first, or even the screen)
+            {
+                RECT inside;
+                GetClientRect(Handle, out inside);
+                var r = new Rectangle(Left, Top, Width - inside.Right + Px(compactCss.Width), Height - inside.Bottom + Px(compactCss.Height));
+                if (keepOnScreen || i > 1) r = Within(r, Screen.FromHandle(Handle).WorkingArea);
+                if (r == Bounds) break;
+                Place(r);
+            }
+            compactSize = Size;
+        }
+
+        // Puts the window exactly there: no least size, and what Windows says about
+        // another scale on the way is not for this size.
+        void Place(Rectangle r)
+        {
+            placing = true;
+            try { Bounds = r; }
+            finally { placing = false; }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0 /* WM_DPICHANGED */)
+            {
+                int dpi = (int)(m.WParam.ToInt64() & 0xFFFF);
+                if (newDpi > 0) newDpi = dpi;       // (it changed once more on the way)
+                else if (!placing) OnNewScale(dpi, m.LParam);
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            if (m.Msg == 0x0047 /* WM_WINDOWPOSCHANGED */ && WindowState != FormWindowState.Normal)
+            {
+                // Is it coming back from minimised or maximised? Windows Forms puts it
+                // back by the size of its inside, and here too reckons with the main
+                // screen's frame: on a screen with another scale it would be a little
+                // smaller or larger every time. (And the scale may be another by now.)
+                Rectangle before = RestoreBounds;
+                placing = true;
+                try { base.WndProc(ref m); }
+                finally { placing = false; }
+                if (WindowState != FormWindowState.Normal) return;
+                Place(before);
+                if (compact && before.Size == compactSize) SizeCompact(false);
+                return;
+            }
+            base.WndProc(ref m);
+
+            // How small the window can be made depends on what it shows and on the scale
+            // of its screen, so it is told when Windows asks for it. (MinimumSize would do
+            // more than that: resize the window there and then, and perhaps activate it.)
+            if (m.Msg == 0x0024 /* WM_GETMINMAXINFO */ && !placing)
+            {
+                // the transport row needs about 470 px; do not let it be squeezed
+                Marshal.WriteInt32(m.LParam, 24 /* ptMinTrackSize.x */, Px(compact ? 486 : 520));
+                Marshal.WriteInt32(m.LParam, 28 /* ptMinTrackSize.y */, Px(compact ? 200 : 420));
+            }
+        }
+
+        // The window has come to a screen with another scale, or its screen was given
+        // one. Windows says where and how large the window would be then, and leaves
+        // it to the program (Windows Forms does nothing about it here). The compact
+        // player gets the size the page asked for in the new screen's pixels, unless
+        // the listener has pulled it to another.
+        void OnNewScale(int dpi, IntPtr suggested)
+        {
+            // (not shown yet: it has its size from the last time; not there: see above, when it comes back)
+            if (!Visible || WindowState != FormWindowState.Normal) return;
+            bool asAsked = compact && Size == compactSize;
+            var r = (RECT)Marshal.PtrToStructure(suggested, typeof(RECT));
+            newDpi = dpi;
+            try
+            {
+                Place(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom));
+                if (asAsked) SizeCompact(false);
+            }
+            finally { newDpi = 0; }
+        }
+
+        // Where the window is when it is neither minimised nor maximised.
+        Rectangle NormalBounds { get { return WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; } }
+
         void KeepOnScreen()
         {
             if (WindowState != FormWindowState.Normal) return;
-            Rectangle wa = Screen.FromRectangle(Bounds).WorkingArea;
-            int x = Math.Max(wa.Left, Math.Min(Left, wa.Right - Width));
-            int y = Math.Max(wa.Top, Math.Min(Top, wa.Bottom - Height));
-            if (x != Left || y != Top) Location = new Point(x, y);
+            Location = Within(Bounds, Screen.FromRectangle(Bounds).WorkingArea).Location;
+        }
+
+        static Rectangle Within(Rectangle r, Rectangle wa)
+        {
+            r.X = Math.Max(wa.Left, Math.Min(r.X, wa.Right - r.Width));
+            r.Y = Math.Max(wa.Top, Math.Min(r.Y, wa.Bottom - r.Height));
+            return r;
         }
 
         // ------------------------------------------------------- title bar + icon
@@ -981,7 +1287,6 @@ namespace MusicPlayerApp
             int w = Math.Min((int)(1280 * s), wa.Width - 60);
             int h = Math.Min((int)(860 * s), wa.Height - 60);
             Bounds = new Rectangle(wa.Left + (wa.Width - w) / 2, wa.Top + (wa.Height - h) / 2, w, h);
-            MinimumSize = new Size((int)(520 * s), (int)(420 * s));
         }
 
         void RestoreState()
@@ -1007,7 +1312,8 @@ namespace MusicPlayerApp
                             }
                             break;
                         case "maximized":
-                            if (val == "1") WindowState = FormWindowState.Maximized;
+                            wasMaximized = val == "1";
+                            if (wasMaximized) WindowState = FormWindowState.Maximized;
                             break;
                         case "compactPos":
                             if (n.Length == 2 && int.TryParse(n[0], out a) && int.TryParse(n[1], out b))
@@ -1059,13 +1365,21 @@ namespace MusicPlayerApp
             catch { }
         }
 
-        void OnClosing(object sender, FormClosingEventArgs e)
+        void OnGone(object sender, FormClosedEventArgs e)
         {
+            reloadTimer.Stop();
+            engineTimer.Stop();
+            againTimer.Stop();
+            try { NetworkChange.NetworkAddressChanged -= OnNetworkChange; } catch { }
             try { if (feed != null) feed.Stop(); } catch { }
             try { if (fgHook != IntPtr.Zero) { UnhookWinEvent(fgHook); fgHook = IntPtr.Zero; } } catch { }
             try { if (cardSoon != null) cardSoon.Stop(); if (toast != null) toast.Close(); } catch { }
             try { if (discord != null) discord.Dispose(); } catch { }      // (closing the pipe takes the song off the profile)
             try { if (control != null) control.Dispose(); } catch { }
+        }
+
+        void SaveState()
+        {
             if (opts.IsTestRun) return;
             try
             {
@@ -1075,13 +1389,13 @@ namespace MusicPlayerApp
                 {
                     full = fullBounds;
                     max = fullMaximized;
-                    compactPos = Location;
+                    compactPos = NormalBounds.Location;
                     hasCompactPos = true;
                 }
                 else
                 {
-                    max = WindowState == FormWindowState.Maximized;
-                    full = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                    full = NormalBounds;
+                    max = WindowState == FormWindowState.Minimized ? wasMaximized : WindowState == FormWindowState.Maximized;
                 }
 
                 var sb = new StringBuilder();

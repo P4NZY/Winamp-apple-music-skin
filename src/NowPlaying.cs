@@ -395,7 +395,7 @@ namespace MusicPlayerApp
         string want = "";                   // the activity wanted (JSON, or "" for none)
         string sent = null;                 // the one Discord has
         string badId = "";                  // an ID Discord turned down: not tried again
-        string said = "";
+        volatile string said = "";          // the last state reported
         DateTime lastSend = DateTime.MinValue;
         Thread worker;
         volatile bool quit;
@@ -423,6 +423,7 @@ namespace MusicPlayerApp
             {
                 enabled = on && IsId(id);
                 clientId = enabled ? id : "";
+                said = "";                      // (it is the page that asks, and one that was loaded again has not heard yet)
                 if (worker == null && enabled)
                 {
                     worker = new Thread(Run);
@@ -631,6 +632,7 @@ namespace MusicPlayerApp
                 if (broken || (pipe != null && pipeId != id)) { Drop(); broken = false; }
                 if (id == badId) { Say("bad"); continue; }
                 if (pipe == null && !Connect(id)) continue;
+                Say("on");
                 if (a == (sent ?? "")) continue;
 
                 int wait = MinGapMs - (int)Math.Min(MinGapMs, (DateTime.UtcNow - lastSend).TotalMilliseconds);

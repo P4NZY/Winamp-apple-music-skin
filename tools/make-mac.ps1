@@ -64,8 +64,22 @@ try {
         $rel = $_.FullName.Substring($mac.Length + 1).Replace('\', '/')
         $entry = $za.CreateEntry("$root/$rel", [System.IO.Compression.CompressionLevel]::Optimal)
         $entry.LastWriteTime = $_.LastWriteTime
+        # the Unix permissions (0x81ED: a file, rwxr-xr-x; 0x81A4: a file, rw-r--r--)
+        $mode = if ($rel -in 'install.sh', 'helper/MusicPlayerHelper') { 0xED } else { 0xA4 }
+        $entry.ExternalAttributes = [BitConverter]::ToInt32([byte[]](0, 0, $mode, 0x81), 0)
         $out = $entry.Open()
         try { $bytes = [IO.File]::ReadAllBytes($_.FullName); $out.Write($bytes, 0, $bytes.Length) } finally { $out.Dispose() }
     }
 } finally { $za.Dispose(); $fs.Dispose() }
+
+# Permissions only count in a zip that says it was made on a Unix system (3), and
+# .NET writes 0 there, for Windows. It is one byte in each entry of the list at
+# the end of the zip; where that list starts, and how long it is, is in the last 22 bytes.
+$b  = [IO.File]::ReadAllBytes($zip)
+$at = [BitConverter]::ToInt32($b, $b.Length - 6)
+for ($n = [BitConverter]::ToUInt16($b, $b.Length - 12); $n -gt 0; $n--) {
+    $b[$at + 5] = 3
+    $at += 46 + [BitConverter]::ToUInt16($b, $at + 28) + [BitConverter]::ToUInt16($b, $at + 30) + [BitConverter]::ToUInt16($b, $at + 32)
+}
+[IO.File]::WriteAllBytes($zip, $b)
 "zip          $zip ($([Math]::Round((Get-Item $zip).Length / 1KB)) KB)"

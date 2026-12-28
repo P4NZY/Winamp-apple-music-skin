@@ -98,6 +98,8 @@ var COMPACT_H = 680;     // with the queue as the only panel
 var CP_VIZ = 230, CP_LYR = 210, CP_PL = 250;   // panel heights when more than one is open
 var ROW_H = 34;          // browser row height, must match .mpr in player.css
 var QUEUE_CHUNK = 200;   // most songs handed to the player at once from a long list
+var QUEUE_MORE = 100;    // and how many follow each time it has fewer than QUEUE_LOW left (see queueMore)
+var QUEUE_LOW = 25;
 
 // --------------------------------------------------------------- helpers ----
 // What the page talks to: the Windows app (MusicPlayer.exe, through WebView2),
@@ -197,6 +199,7 @@ var I = {
   full:    'M3 4h18v16H3zm2 2v3h14V6zm0 5v7h4v-7zm6 0v7h8v-7z',
   term:    'M3 4h18v16H3zm2 2v12h14V6zm1.6 3.4L8 8l4 4l-4 4l-1.4-1.4L9.2 12zM13 14h4v2h-4z',
   speaker: 'M4 9v6h4l5 4V5L8 9zM15.5 8.5a4.5 4.5 0 0 1 0 7z',
+  muted:   'M4 9v6h4l5 4V5L8 9zM15.2 9.9l1.3-1.3 2.1 2.1 2.1-2.1L22 9.9 19.9 12l2.1 2.1-1.3 1.3-2.1-2.1-2.1 2.1-1.3-1.3 2.1-2.1z',
   chevron: 'M5.5 8.6L12 15.1l6.5-6.5 1.4 1.4-7.9 7.9-7.9-7.9z',
   close:   'M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z',
   back:    'M14.6 5.4L8 12l6.6 6.6 1.5-1.5L11 12l5.1-5.1z',
@@ -207,11 +210,13 @@ var I = {
   person:  'M12 4a4 4 0 1 1 0 8a4 4 0 0 1 0-8zM4 20c0-3.6 3.6-6 8-6s8 2.4 8 6z',
   recent:  'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zm-1 4h2v4.6l3.4 2-1 1.7L11 12.7z',
   list:    'M4 6h16v2H4zM4 11h16v2H4zM4 16h10v2H4z',
+  repeat:  'M4 11V6.5h12.5V4l4 3.5-4 3.5V8.5H6V11zM20 13v4.5H7.5V20l-4-3.5 4-3.5v2.5H18V13z',
   shuffle: 'M3 7h4l8 10h3v-2l3.5 3-3.5 3v-2h-4L6 9H3zM18 7h-3l-1.6 2-1.3-1.6L14 5h4V3l3.5 3L18 9zM3 17h3l1.6-2 1.3 1.6L7 19H3z',
   expand:  'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   grid:    'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   plus:    'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z',
   check:   'M9.6 16.3L5.2 11.9 3.8 13.3l5.8 5.8L20.4 8.3 19 6.9z',
+  trash:   'M9.5 3.5h5l1 2H20v2H4v-2h4.5zM6 9h12l-1 11.5H7zm3.3 2l.6 7.5h1.5L10.9 11zm3.8 0l-.5 7.5h1.5l.6-7.5z',
   more:    'M5 10.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2zm7 0a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2zm7 0a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2z',
   spark:   'M10 5l1.8 6.2L18 13l-6.2 1.8L10 21l-1.8-6.2L2 13l6.2-1.8zM18.5 2.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z'
 };
@@ -253,6 +258,7 @@ var S = {
   haltAt: 0,                     // when Stop or Pause was last pressed
   shuffleHeld: false,            // shuffle is on for the listener but switched off for a moment (see startNow)
   queueChangedAt: -1e9,
+  more: null,                    // the rest of a long list that is playing: { tok, ids, tail, given, busy, fails } (see startSongs)
   dragSeek: null,       // 0..1 while the seek knob is being dragged
   marquee: null,
   notice: 0             // timer for a temporary message on the song line
@@ -264,7 +270,7 @@ var sheet = null;
 // photos once read from storage, and the one being edited.
 // (edArea: which part of the player the editor's picture controls are for;
 // draftKeysWas: the pictures the theme being edited had when it was opened.)
-var USER = { list: [], photos: {}, fonts: {}, dbP: null, draft: null, draftKeysWas: [], draftFontWas: '', edArea: 'app', measuring: {}, armTimer: 0, msgTimer: 0 };
+var USER = { list: [], unread: [], photos: {}, fonts: {}, dbP: null, draft: null, draftKeysWas: [], draftFontWas: '', edArea: 'app', measuring: {}, armTimer: 0, msgTimer: 0 };
 
 // The "Album cover" theme: its colours are worked out from the cover of the
 // song that is playing, and glide from one song's to the next (see "The cover").
@@ -371,6 +377,369 @@ function applyTheme() {
   if (root && root.getAttribute('data-mp-float') !== fl) root.setAttribute('data-mp-float', fl);
   applyPhoto(t);
   applyAreas(t);
+  inkApply();
+}
+
+// ---- inks that can be read -------------------------------------------------
+// A theme is six colours, and parts of the player can have a picture. All its
+// words are written in those colours or in shades of them: fine on the themes
+// that come with the player, but a theme of the listener's own can put light
+// words on a light body, or words right across a busy picture. So every part
+// gets its inks from what really lies behind its words: the theme's own colour
+// wherever that stands out (mostly it does), else a lighter or a darker shade
+// of it - and over a picture, or where the body runs from light to dark, a soft
+// edge round the letters. The theme itself is never changed: all of this is one
+// sheet of rules, made again when the look, a picture or the layout changes.
+// (The Aero and the cyberpunk themes have inks of their own: player.css.)
+var INK = { sig: '', css: '', px: {} };
+var WHITE = [255, 255, 255], BLACK = [0, 0, 0];
+// how much of a colour's own light and dark: 0 black, 1 white (WCAG's luminance)
+function inkLum(c) {
+  function v(x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }
+  return 0.2126 * v(c[0]) + 0.7152 * v(c[1]) + 0.0722 * v(c[2]);
+}
+function inkMix(a, b, k) { return [a[0] * k + b[0] * (1 - k), a[1] * k + b[1] * (1 - k), a[2] * k + b[2] * (1 - k)]; }     // k = share of a
+function inkCol(c, a) {
+  c = c.map(function (x) { return Math.round(x); }).join(', ');
+  return a === undefined ? 'rgb(' + c + ')' : 'rgba(' + c + ', ' + a + ')';
+}
+// what lies behind some words: the colours found there, as their darkest, lightest and middle one
+function inkBack(list) {
+  var s = list.map(function (c) { return [inkLum(c), c]; }).sort(function (a, b) { return a[0] - b[0]; });
+  return { list: list, lo: s[0][0], hi: s[s.length - 1][0], mid: s[s.length >> 1][1] };
+}
+// how well an ink stands out where it stands out least (1: not at all, 21: black on white)
+function inkVs(c, bk) {
+  var l = inkLum(c);
+  return l > bk.hi ? (l + 0.05) / (bk.hi + 0.05) : l < bk.lo ? (bk.lo + 0.05) / (l + 0.05) : 1;
+}
+// c - moved toward white (side 1) or black (side 0) only as far as it takes to stand out
+function inkTo(c, bk, min, side) {
+  var k, q;
+  for (k = 0; k < 1; k += 0.05) {
+    q = inkMix(side ? WHITE : BLACK, c, k);
+    if ((inkLum(q) > bk.hi) === !!side && inkVs(q, bk) >= min) return q;
+  }
+  return side ? WHITE : BLACK;
+}
+// a quieter shade of c: as much of it as asked for, more where that would be lost
+function inkDim(c, bk, share, min) {
+  var k, q;
+  for (k = share; k < 1; k += 0.05) { q = inkMix(c, bk.mid, k); if (inkVs(q, bk) >= min) return q; }
+  return c;
+}
+// Light letters (1) or dark ones (0)? The side the theme's own ink is on - unless
+// the other is clearly better there.
+function inkSide(bk, own, pic) {
+  var w = 0, b = 0, n = bk.list.length, mean = 0, mine, good, other;
+  bk.list.forEach(function (c) { var l = inkLum(c); w += Math.log(1.05 / (l + 0.05)); b += Math.log((l + 0.05) / 0.05); mean += l / n; });
+  if (pic) { w = Math.exp(w / n); b = Math.exp(b / n); }
+  else { w = inkVs(WHITE, bk); b = inkVs(BLACK, bk); }
+  mine = inkLum(own) > mean ? 1 : 0;
+  good = mine ? w : b;
+  other = mine ? b : w;
+  return good >= (pic ? 5 : 3.2) || good * 1.5 >= other ? mine : 1 - mine;
+}
+// The soft edge: how much of it is needed, its colour, and what the words then lie on.
+function inkEdge(bk, side, tone, pic) {
+  var a, e = bk, pole = side ? WHITE : BLACK, c = side ? inkMix(BLACK, tone, inkLum(tone) > 0.05 ? 0.78 : 0.2) : inkMix(WHITE, tone, inkLum(tone) > 0.6 ? 0.3 : 0.86);
+  for (a = 0; a < 0.95; a += 0.1) {
+    e = a ? inkBack(bk.list.map(function (x) { return inkMix(c, x, a); })) : bk;
+    if (inkVs(pole, e) >= (pic ? 8.5 : 5.2)) break;
+  }
+  a = Math.min(0.95, a);
+  // (round the letters it is thinner than that: the inks count on about two thirds of it)
+  e = a ? inkBack(bk.list.map(function (x) { return inkMix(c, x, a * 0.65); })) : bk;
+  return { a: a, bk: e, css: a < 0.05 ? 'none' : '0 0 2px ' + inkCol(c, a.toFixed(2)) + ', 0 0 4px ' + inkCol(c, a.toFixed(2)) + ', 0 0 9px ' + inkCol(c, (a * 0.8).toFixed(2)) };
+}
+// what to write in on a filled label: the display's own colour, where that can be read
+function inkOn(fill, own) {
+  var bk = inkBack([fill]);
+  return inkVs(own, bk) >= 4.5 ? own : inkVs(WHITE, bk) >= inkVs(BLACK, bk) ? WHITE : BLACK;
+}
+// The inks for words on the body of the player: c the theme, list what lies behind them.
+function inkBody(c, list, pic) {
+  var bk = inkBack(list), side = inkSide(bk, c.st, pic), eg = inkEdge(bk, side, bk.mid, pic), e = eg.bk, v = {}, tx, ink, hot, moved = eg.css !== 'none' || !side;
+  function same(x) { return (inkLum(x) > e.hi) === !!side; }
+  function keep(x, min, alt) { if (same(x) && inkVs(x, e) >= min) return x; moved = true; return alt; }
+  tx = inkTo(c.st, e, 4.5, side);
+  ink = same(c.f) && inkVs(c.f, e) >= 4.5 ? c.f : same(c.lit) && inkVs(c.lit, e) >= 4.5 ? c.lit : inkTo(c.f, e, 4.5, side);
+  hot = inkTo(c.lit, e, 3.6, side);
+  v['--mp-shell-text'] = keep(c.st, 4.5, tx);
+  v['--mp-shell-dim'] = keep(inkMix(c.st, e.mid, 0.68), 3.8, inkDim(tx, e, 0.68, 3.8));
+  v['--mp-lit'] = v['--cx-hot'] = hot;
+  if (inkVs(c.lit, inkBack([hot])) > 1.02 || ink !== c.f) moved = true;
+  if (c.cx) {
+    v['--cx-hi'] = side ? WHITE : inkMix(BLACK, tx, 0.35);
+    v['--cx-text'] = keep(c.tx, 4.5, tx);
+    v['--cx-ink'] = ink;
+    v['--cx-amb'] = keep(c.amb, 4.5, inkTo(c.amb, e, 4.5, side));
+    v['--cx-dim'] = keep(inkMix(c.st, e.mid, 0.64), 3.9, inkDim(tx, e, 0.64, 3.9));
+    v['--cx-faint'] = keep(inkMix(c.st, e.mid, 0.42), c.faint, inkDim(tx, e, 0.42, c.faint));
+    v['--cx-line'] = inkCol(ink, side ? 0.22 : 0.34);
+    v['--cx-line2'] = inkCol(tx, side ? 0.13 : 0.2);
+    v['--cx-on-ink'] = inkOn(ink, c.l);
+    v['--cx-on-hot'] = inkOn(hot, c.l);
+  }
+  return { v: v, side: side, edge: eg, moved: moved };
+}
+// The inks for words on a display.
+function inkLcd(c, list, pic) {
+  var bk = inkBack(list), side = inkSide(bk, c.tx, pic), eg = inkEdge(bk, side, c.l, pic), e = eg.bk, v = {}, fg, tx, hot, q, moved = eg.css !== 'none' || !side, up = pic ? 1.25 : 1;
+  function same(x) { return (inkLum(x) > e.hi) === !!side; }
+  function keep(x, min, alt) { if (same(x) && inkVs(x, e) >= min) return x; moved = true; return alt; }
+  fg = inkTo(c.f, e, 4.5 * up, side);
+  tx = side ? inkTo(c.tx, e, 6, 1) : inkTo(inkMix(c.f, BLACK, 0.55), e, 6, 0);
+  hot = inkTo(c.lit, e, 3.6, side);
+  if (inkVs(fg, inkBack([c.f])) > 1.02 || inkVs(c.lit, inkBack([hot])) > 1.02) moved = true;
+  v['--mp-lcd-fg'] = fg;
+  v['--mp-lcd-fg-rgb'] = fg.map(Math.round).join(', ');
+  v['--mp-lcd-text'] = side ? keep(c.tx, 6, tx) : tx;
+  v['--mp-lcd-soft'] = keep(inkMix(c.f, c.l, 0.76), 4.5 * up, inkVs(fg, e) >= 5 * up ? inkDim(fg, e, 0.8, 4.5 * up) : inkDim(tx, e, 0.8, 4.5 * up));
+  v['--mp-lcd-dim'] = keep(inkMix(c.f, c.l, 0.6), 3.8 * up, inkVs(fg, e) >= 4.4 * up ? inkDim(fg, e, 0.6, 3.8 * up) : inkDim(tx, e, 0.6, 3.8 * up));
+  v['--mp-lcd-hi'] = side ? WHITE : inkMix(BLACK, tx, 0.45);
+  v['--mp-lit'] = v['--cx-hot'] = hot;
+  v['--mp-glow'] = side ? '0 0 9px ' + inkCol(fg, 0.55) : 'none';
+  v['--mp-lcd-line'] = inkMix(fg, c.l, side ? 0.16 : 0.2);
+  v['--mp-lcd-faint'] = inkMix(fg, c.l, side ? 0.13 : 0.16);
+  v['--mp-panel'] = inkMix(fg, c.l, side ? 0.09 : 0.1);
+  v['--mp-shell-text'] = same(c.st) && inkVs(c.st, e) >= 4.5 ? c.st : tx;
+  if (c.cx) {
+    q = v['--mp-lcd-dim'];
+    v['--cx-ink'] = fg;
+    v['--cx-text'] = v['--mp-lcd-text'];
+    v['--cx-al'] = keep(inkMix(c.f, c.l, 0.62), 3.8 * up, q);
+    v['--cx-amb'] = keep(c.amb, 4.5, inkTo(c.amb, e, 4.5, side));
+    v['--cx-dim'] = keep(inkMix(c.st, e.mid, 0.64), 3.9 * up, inkVs(q, e) >= 3.8 * up ? q : inkDim(tx, e, 0.6, 3.9 * up));
+    v['--cx-faint'] = keep(inkMix(c.st, e.mid, 0.42), c.faint, inkDim(tx, e, 0.42, c.faint));
+    v['--cx-line'] = inkCol(fg, side ? 0.22 : 0.32);
+    v['--cx-line2'] = side ? inkCol(v['--mp-shell-text'], 0.13) : inkCol(fg, 0.2);
+    v['--cx-on-hot'] = inkOn(hot, c.l);
+  }
+  v['--cx-on-ink'] = inkOn(fg, c.l);
+  return { v: v, side: side, edge: eg, moved: moved };
+}
+// Some of the colours of the picture p as a part of W x H shows it, with the
+// colour laid over it (share k). They come from its small copy; until that is
+// read (and for a picture without one), it could be anything.
+function inkSpots(p, W, H, over, k) {
+  var rec = INK.px[p.key], src = p.thumb || '', px, v, out = [], x, y, i, c, g, br = (p.bright || 100) / 100, sa = (p.sat === 0 ? 0 : p.sat || 100) / 100;
+  if (!rec || rec.src !== src) {
+    rec = INK.px[p.key] = { src: src, px: null };
+    if (src) inkRead(rec);
+  }
+  px = rec.px;
+  if (!px) return [[24, 24, 24], [120, 120, 120], [225, 225, 225]].map(function (q) { return inkMix(over, q, k); });
+  v = (p.fit === 'cover' && p.ratio && W && H && viewOf(p, W, H)) || { x: 0, y: 0, w: 1, h: 1 };
+  for (y = 0; y < 32; y++) for (x = 0; x < 32; x++) {
+    if (x < (v.x * 32 | 0) || x > (v.x + v.w) * 32 || y < (v.y * 32 | 0) || y > (v.y + v.h) * 32) continue;
+    i = (y * 32 + x) * 4;
+    c = [px[i], px[i + 1], px[i + 2]].map(function (q) { return Math.min(255, q * br); });
+    g = 0.213 * c[0] + 0.715 * c[1] + 0.072 * c[2];
+    c = c.map(function (q) { return Math.max(0, Math.min(255, g + (q - g) * sa)); });
+    c = inkMix(over, c, k);
+    out.push([inkLum(c), c]);
+  }
+  out.sort(function (a, b) { return a[0] - b[0]; });
+  return [0.04, 0.2, 0.4, 0.6, 0.8, 0.96].map(function (q) { return out[Math.min(out.length - 1, Math.floor(q * out.length))][1]; });
+}
+function inkRead(rec) {
+  var im = new Image();
+  im.onload = function () {
+    try {
+      var c = document.createElement('canvas'), g;
+      c.width = c.height = 32;
+      g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(im, 0, 0, 32, 32);
+      rec.px = g.getImageData(0, 0, 32, 32).data;
+    } catch (e) { return; }
+    inkApply();
+  };
+  im.src = rec.src;
+}
+// where a part is in the player, from top (0) to bottom (1) - roughly: small moves change nothing
+function inkAt(el, inn) {
+  var a, r;
+  if (!el || !el.offsetParent && el !== ui.app) return null;
+  a = (inn || ui.app).getBoundingClientRect();
+  r = el.getBoundingClientRect();
+  if (!a.height || !r.height) return null;
+  return [r.top, r.bottom].map(function (y) { return Math.round(Math.max(0, Math.min(1, (y - a.top) / a.height)) * 20) / 20; });
+}
+function inkSize(el) { return el ? [Math.round(el.clientWidth / 40) * 40, Math.round(el.clientHeight / 40) * 40] : [0, 0]; }
+
+// The whole sheet for the theme in use ('' = its own inks are fine everywhere).
+function inkApply() {
+  var t = themeNow(), app = ui.app, look = t.live && COVER.to ? COVER.to : t, cx = !!S.cx, mini = S.mode === 'compact', own = !!(t.user || t.live), g, sig;
+  if (!app) return;
+  if (AERO_THEMES[t.id] === 1 || CP_THEMES[t.id] === 1) { INK.sig = ''; inkPut(''); return; }
+  function q(s) { return app.querySelector(s); }
+  // where things are, and which pictures show
+  var np = q('.cx-np'), list = q('.mpc-pl-list'), lyr = q('.mpl-screen');
+  g = { strip: inkAt(q('.mpc-strip')), deck: inkAt(q('.mpc-deck')), nav: inkAt(ui.nav), ws: inkAt(q('.cx-ws-head')), tl: inkAt(q('.cx-tl')), top: inkAt(q('.cx-np-top'), np),
+    viz: inkAt(q('.mpp-viz > .mpp-head'), cx ? np : null), lyr: inkAt(q('.mpp-lyr > .mpp-head'), cx ? np : null), pl: inkAt(q('.mpc-pl > .mpp-head'), cx ? np : null), foot: inkAt(q('.mpc-pl-foot'), cx ? np : null) };
+  if (cx && mini) ['viz', 'lyr', 'pl', 'foot'].forEach(function (k) { g[k] = inkAt(q({ viz: '.mpp-viz > .mpp-head', lyr: '.mpp-lyr > .mpp-head', pl: '.mpc-pl > .mpp-head', foot: '.mpc-pl-foot' }[k])); });
+  var pics = {}, sizes = {};
+  if (own) {
+    pics.app = (mini && areaPhoto(t, 'mini')) || t.photo || null;
+    ['top', 'nav', 'list', 'lyr', 'queue'].forEach(function (k) { pics[k] = areaPhoto(t, k); });
+    sizes = { app: inkSize(app), top: inkSize(cx ? q('.cx-np-top') : q('.mpc-deck')), nav: inkSize(ui.nav), list: inkSize(ui.browser), lyr: inkSize(lyr), queue: inkSize(list) };
+  }
+  function on(k) { return pics[k] && USER.photos[pics[k].key] && USER.photos[pics[k].key].url ? pics[k] : null; }
+  sig = JSON.stringify([t.id, S.mode, cx, COLOURS.map(function (c) { return look[c[0]]; }), g, sizes, Object.keys(pics).map(function (k) {
+    var p = on(k), r = p && INK.px[p.key];
+    return p ? [k, p.key, p.fit, p.x, p.y, p.size, p.tint, p.glass, p.blur, p.bright, p.sat, !!(r && r.px && r.src === (p.thumb || ''))] : 0;
+  })]);
+  if (sig === INK.sig) { inkPut(INK.css); return; }
+  INK.sig = sig;
+  INK.css = inkSheet(look, g, sizes, on, cx, mini, own);
+  inkPut(INK.css);
+}
+function inkSheet(look, g, sizes, on, cx, mini, own) {
+  var out = [], c = { a: hexToRgb(look.shellA), b: hexToRgb(look.shellB), st: hexToRgb(look.shellText), lit: hexToRgb(look.lit), l: hexToRgb(look.lcdBg), f: hexToRgb(look.lcdFg), cx: cx };
+  c.tx = inkMix(c.f, WHITE, 0.55);
+  c.amb = inkMix(c.f, c.st, 0.45);
+  c.faint = own ? 3 : 2.6;                                                          // (the Japanese beside the labels)
+  // The terminal shades the body and the displays with black, which suits a
+  // dark theme: a light body or display is shaded with white there instead.
+  function shade(x, k) {
+    var light = inkLum(c.st) > 0.35;
+    return light === inkVs(c.st, inkBack([inkMix(BLACK, x, light ? k : 0)])) >= 3.2 ? BLACK : WHITE;
+  }
+  var ka = shade(c.a, 0.22), kb = shade(c.b, 0.2), kl = inkLum(c.l) > 0.19 ? WHITE : BLACK, mixed = cx && ka !== kb;
+  // (a body that runs from light to dark: small things - the bar, the keys - keep to the light or the dark end)
+  var sb = mixed ? inkMix(c.a, c.b, 0.74) : c.b, skb = mixed ? ka : kb;
+  function at(k) { return inkMix(c.b, c.a, k); }                                     // the body, from top to bottom
+  function run(a, b, ks) { return ks.map(function (k) { return inkMix(b, a, k); }); }
+  function np(k) { return inkMix(inkMix(kb, c.b, 0.42), inkMix(ka, c.a, 0.28), k); }  // the terminal's right-hand column
+  function rule(sel, body) { if (body) out.push(sel + ' {' + body + '}'); }
+  var whole = on('app'), anyEdge = false, parts = [];
+  function spots(k, over) { var p = on(k), s = sizes[k] || [0, 0]; return p ? inkSpots(p, s[0], s[1], over, p.tint / 100) : null; }
+  // what shows of the picture behind the whole player, where the body is x
+  function behind(x, shadeBy, share) {
+    var s = spots('app', x);
+    return s && share ? s.map(function (y) { return inkMix(shadeBy, y, share); }) : s;
+  }
+  function add(kind, sel, list, pic, extra) { if (list) parts.push({ kind: kind, sel: sel, r: (kind === 'body' ? inkBody : inkLcd)(c, list, pic), extra: extra || null }); }
+  function body(sel, k, plain, share, by, extra) {                                    // words on the body at k (from inkAt)
+    if (!k) return;
+    var m = (k[0] + k[1]) / 2;
+    add('body', sel, whole ? behind(at(m), by || kb, share) : (plain || [at(k[0]), at(m), at(k[1])]), !!whole, extra);
+  }
+  function col3(f, k) { return k ? [f(k[0]), f((k[0] + k[1]) / 2), f(k[1])] : null; }
+  var small = mixed ? { '--mp-shell-b': inkCol(sb), '--cx-kb': inkCol(ka) } : null, lcd, P;
+
+  // the body
+  if (cx) {
+    P = run(inkMix(ka, c.a, 0.22), inkMix(skb, sb, 0.42), [0.3, 0.5, 0.7]);
+    body('.mpc-strip', g.strip, P, 0, null, small);
+    add('body', '.cx-eqp-in', run(inkMix(ka, c.a, 0.24), inkMix(skb, sb, 0.44), [0, 0.5, 1]), false, small);
+    if (!mini) {
+      P = [inkMix(kb, c.b, 0.45), inkMix(kb, c.b, 0.25)];
+      body('.cx-rail', [0.5, 0.5], P, 0.38);
+      add('body', '.cx-fk', run(inkMix(WHITE, c.a, 0.04), inkMix(skb, sb, 0.32), [0.12, 0.5, 0.88]), false, small);
+      add('body', '.cx-fk[data-on="1"]', (whole ? behind(at(0.5), kb, 0.38) : P).map(function (x) { return inkMix(c.lit, x, 0.17); }), !!whole);
+      if (on('nav')) add('body', '.mpa-nav', spots('nav', at(0.5)), true);
+      else body('.mpa-nav', g.nav, [inkMix(kb, c.b, 0.32), inkMix(kb, c.b, 0.12)], 0.24);
+      body('.cx-ws-head', g.ws);
+      body('.cx-tl', g.tl);
+      if (on('top')) add('body', '.cx-np-top', spots('top', at(0.25)), true);
+      else body('.cx-np-top', g.top, col3(np, g.top), 0.3);
+    }
+  } else {
+    if (on('top')) add('body', '.mpc-strip, #mp-app .mpc-deck', spots('top', at(0.1)), true);
+    else { body('.mpc-strip', g.strip); body('.mpc-deck', g.deck); }
+    if (!mini) { if (on('nav')) add('body', '.mpa-nav', spots('nav', at(0.6)), true); else body('.mpa-nav', g.nav); }
+  }
+  [['viz', '.mpp-viz > .mpp-head'], ['lyr', '.mpp-lyr > .mpp-head'], ['pl', '.mpc-pl > .mpp-head'], ['foot', '.mpc-pl-foot']].forEach(function (x) {
+    body(x[1], g[x[0]], cx && !mini ? col3(np, g[x[0]]) : null, cx && !mini ? 0.3 : 0);
+  });
+  // the keys
+  var kt = cx ? inkMix(WHITE, c.a, 0.05) : inkMix(WHITE, c.a, 0.17), kbt = cx ? inkMix(skb, sb, 0.3) : c.b;
+  // the displays
+  function glass(k) { return cx ? inkMix(kl, c.l, k) : c.l; }
+  lcd = [glass(0.2), glass(0.45), inkMix(c.f, glass(0.3), 0.14)];
+  function show(sel, list) { add('lcd', sel, list, false); }
+  function display(sel, k, through) {
+    if (k && on(k)) add('lcd', sel, spots(k, c.l), true);
+    else if (whole || through) add('lcd', sel, (through || behind(at(0.5))).map(function (x) { return inkMix(c.l, x, 1 - (through ? on('top') : whole).glass / 100); }), true);
+    else show(sel, lcd);
+  }
+  display('.mpc-lcd', '', on('top') ? spots('top', at(0.2)) : null);
+  show('.mpa-search', [glass(0.55)]);
+  if (cx) show('.cx-eq', [glass(0.5)]);
+  if (cx) show('.cx-eqp-on, #mp-app .cx-eqp-faders', [glass(0.4), glass(0.55)]);
+  if (!mini) display('.mpa-browser', 'list');
+  display('.mpl-screen', 'lyr');
+  display('.mpc-pl-list', 'queue');
+  show('.mpv-screen, #mp-app .cx-boot', [[0, 0, 0], [40, 40, 40]]);
+  show('.mpv-item', [inkMix(c.l, BLACK, 0.82), inkMix(c.f, c.l, 0.2)]);
+  add('body', '.mp-key', run(kt, kbt, cx ? [0.3, 0.5, 0.7] : [0.33, 0.5, 0.67]), false, small);
+  if (cx) add('body', '.mpa-pl-reset', run(kt, kbt, [0.3, 0.5, 0.7]), false, small);
+
+  // the sheet: for everything not named here, the inks for a plain display ...
+  var root = inkLcd(c, [c.l, inkMix(c.f, c.l, 0.1)], false), base = '', B = '#mp-app ';
+  function vars(v, bang) {
+    return Object.keys(v).map(function (k) {
+      var x = v[k];
+      return x ? k + ': ' + (typeof x === 'string' ? x : inkCol(x)) + (bang ? ' !important' : '') + '; ' : '';
+    }).join('');
+  }
+  if (!root.moved && ka === BLACK && kb === BLACK && !parts.some(function (p) { return p.r.moved; })) return '';     // nothing to help
+  base = vars(root.v, true);
+  if (cx) {
+    if (ka === WHITE) base += '--cx-ka: #fff; ';
+    if (kb === WHITE) base += '--cx-kb: #fff; ';
+    if (kl === WHITE) base += '--cx-kl: #fff; --cx-vig: rgba(0, 0, 0, .1); ';
+    if (ka === WHITE || kb === WHITE) base += '--cx-vigb: rgba(0, 0, 0, .12); ';
+  }
+  rule('html[data-mp-theme][data-mp-mode]', base);
+  // ... then part by part
+  parts.forEach(function (p) { if (p.r.edge.css !== 'none') anyEdge = true; });
+  parts.forEach(function (p) {
+    var v = vars(p.r.v) + (p.extra ? vars(p.extra) : ''), edge = p.r.edge.css, sel = B + p.sel;
+    if (anyEdge) v += 'text-shadow: ' + edge + '; ';
+    if (p.kind === 'body' && !/ws-head|cx-fk|cx-tl|mp-key/.test(p.sel)) v += 'color: ' + inkCol(p.r.v['--mp-shell-text']) + '; ';
+    rule(sel, v);
+    if (p.kind === 'lcd' && (!p.r.side || edge !== 'none')) rule(sel.split(', ').map(function (s) { return s + ' *'; }).join(', '), 'text-shadow: ' + (edge === 'none' ? 'none' : 'inherit') + ' !important; ');
+    if (p.kind === 'body' && cx && (!p.r.side || edge !== 'none'))
+      rule(sel + ' :is(.cx-id-jp, .cx-ws-en, .cx-np-title, .cx-fk-en, .mpa-nav-item, .mpa-nav-sec, .cx-stat), ' + sel + '.cx-fk .cx-fk-en', 'text-shadow: ' + (edge === 'none' ? 'none' : 'inherit') + ' !important; ');
+    // (a picture's own layer keeps the theme's colours: they are laid over it)
+    rule(sel.split(', ').map(function (s) { return s + ' > .mp-ar'; }).join(', '), p.extra ? '--mp-shell-b: ' + inkCol(c.b) + '; ' : '');
+  });
+  // the windows over the player: their body runs less from light to dark, so that it can be read from top to bottom
+  var fk = 0.7, head = inkBack([c.a]), word = inkTo(c.st, head, 4.5, inkSide(head, c.st, false)), far = Math.abs(inkLum(c.a) - inkLum(c.b)) > 0.12, flat, end, w;
+  while (far && fk < 0.95 && inkVs(word, inkBack([inkMix(c.a, c.b, fk)])) < 4) fk += 0.05;
+  flat = inkMix(c.a, c.b, fk);
+  end = far ? flat : c.b;
+  w = inkBody(c, [c.a, inkMix(c.a, end, 0.5), end], false);
+  rule('.mp-panel, #mp-editor, .mps', vars(w.v) + (far ? '--mp-shell-b: ' + inkCol(flat) + '; ' + (cx ? '--cx-kb: ' + inkCol(shade(flat, 0.2)) + '; ' : '') : '') + (w.edge.css !== 'none' || anyEdge ? 'text-shadow: ' + w.edge.css + '; ' : ''));
+  w = inkBody(c, run(kt, cx ? inkMix(shade(end, 0.2), end, 0.3) : end, [0.33, 0.5, 0.67]), false);
+  rule(':is(.mp-panel, #mp-editor, .mps) .mp-key', vars(w.v) + (w.edge.css !== 'none' || anyEdge ? 'text-shadow: ' + w.edge.css + '; ' : ''));
+  // (its bar is a shade off the body in the terminal, and the displays in it have inks of their own)
+  if (cx) {
+    w = inkBody(c, [inkMix(ka, c.a, 0.3)], false);
+    rule('.mp-panel .mp-panel-head', vars(w.v) + (w.edge.css !== 'none' || anyEdge ? 'text-shadow: ' + w.edge.css + '; ' : ''));
+  }
+  w = inkLcd(c, [c.l], false);
+  rule(':is(.mp-panel, #mp-editor) :is(.mp-eq, .mp-user-msg, .mp-kbd)', vars(w.v) + 'text-shadow: ' + w.edge.css + '; ');
+  w = inkLcd(c, [cx ? inkMix(kl, c.l, 0.25) : c.l, inkMix(c.f, c.l, 0.18)], false);
+  rule('#mp-menu', vars(w.v));
+  if (!w.side) rule('#mp-menu *', 'text-shadow: none !important; ');
+  if (anyEdge) rule('#mp-app :is(.mpb-kanji, .mpl-kanji, .mpc-pl-kanji)', 'text-shadow: none !important; ');
+  return out.join('\n');
+}
+// put the sheet in place: in the page, and in the floating compact player's window
+function inkPut(css) {
+  [document, FLOAT.win && FLOAT.win.document].forEach(function (doc) {
+    if (!doc || (doc.__mpInks === css && (!doc.__mpInkSheet || doc.adoptedStyleSheets.indexOf(doc.__mpInkSheet) >= 0))) return;
+    try {
+      if (!doc.__mpInkSheet) doc.__mpInkSheet = new doc.defaultView.CSSStyleSheet();
+      doc.__mpInkSheet.replaceSync(css);
+      if (doc.adoptedStyleSheets.indexOf(doc.__mpInkSheet) < 0) doc.adoptedStyleSheets = doc.adoptedStyleSheets.concat([doc.__mpInkSheet]);
+      doc.__mpInks = css;
+    } catch (e) { dlog('the inks could not be set: ' + errText(e)); doc.__mpInks = css; }
+  });
 }
 
 // Tell the app window how to paint its title bar. The displays are dark in
@@ -393,6 +762,7 @@ function setTheme(id) {
   }
   S.theme = id;
   store.set('theme', id);
+  if (ui.cxBoot) cxBootEnd(true);          // (the start-up sequence is dressed for the theme it began with)
   // the built-in one to fall back on: when a theme of your own is deleted, and
   // for "Album cover" while nothing with a cover is playing
   if (!userTheme(id) && id !== 'cover') store.set('themeBase', id);
@@ -404,6 +774,8 @@ function setTheme(id) {
 // The look changed: repaint everything that takes its colours from the theme.
 function retheme() {
   applyTheme();
+  fitRoom();                           // (the parts are not equally tall in every look)
+  heroFit();                           // (nor are their letters equally wide)
   notifyHost();
   vizColors();
   vzColors();
@@ -420,7 +792,8 @@ function retheme() {
 //     colour lies over it, blur, how see-through the displays are)
 //
 //   the list      the page's storage, mp.userThemes (small: colours, settings
-//                 and a thumbnail of the picture)
+//                 and a thumbnail of the picture), with a spare copy beside
+//                 the files (see saveUserThemes)
 //   the files     a little database of their own, IndexedDB "mp-skins": the
 //                 pictures, videos and fonts (too big for the other storage)
 //   on the move   one .mpskin file per theme: plain JSON with the picture and
@@ -607,19 +980,52 @@ function freeName(name) {
   return out;
 }
 function saveUserThemes() {
-  return store.set('userThemes', USER.list.map(function (t) {
+  var list = USER.list.map(function (t) {
     var o = { id: t.id, name: t.name };
     COLOURS.forEach(function (c) { o[c[0]] = t[c[0]]; });
     if (t.photo) o.photo = t.photo;
     if (t.areas) o.areas = t.areas;
     if (t.font) o.font = t.font;
     return o;
-  }));
+  }).concat(USER.unread);
+  spareThemes(list);
+  return store.set('userThemes', list);
+}
+// The list is kept twice: in the page's storage, and a spare beside the photos
+// (the page's storage is shared with Apple Music's own pages, which may empty
+// it; the photos' database is this player's alone). At the start the spare is
+// what is read when the page's storage has no list at all. An entry that this
+// version cannot read is not shown, but it stays in the list as it was: it is
+// never dropped because of an update.
+var SPARE_LIST = '!themes';
+function spareThemes(list) {
+  try { photoPut(SPARE_LIST, JSON.stringify(list)).then(null, function () {}); } catch (e) {}
+}
+function readThemes(saved) {
+  var i, t;
+  for (i = 0; i < saved.length; i++) {
+    t = USER.list.length < 80 ? cleanTheme(saved[i], true) : null;
+    if (t) USER.list.push(t); else if (saved[i] && typeof saved[i] === 'object' && USER.unread.length < 80) USER.unread.push(saved[i]);
+  }
 }
 (function () {
-  var saved = store.get('userThemes', []), i, t;
-  if (!Array.isArray(saved)) return;
-  for (i = 0; i < saved.length && USER.list.length < 80; i++) { t = cleanTheme(saved[i], true); if (t) USER.list.push(t); }
+  var saved = store.get('userThemes', null);
+  if (Array.isArray(saved)) {
+    readThemes(saved);
+    if (saved.length) spareThemes(saved);
+    return;
+  }
+  setTimeout(function () {
+    photoGet(SPARE_LIST).then(function (text) {
+      var list = null;
+      try { list = JSON.parse(text); } catch (e) {}
+      if (!Array.isArray(list) || !list.length || USER.list.length) return;
+      readThemes(list);
+      store.set('userThemes', list);
+      dlog('themes: the list was gone from the page storage; ' + USER.list.length + ' put back from the spare');
+      try { renderUserThemes(); if (userTheme(S.theme)) retheme(); } catch (e) {}
+    }).then(null, function () {});
+  }, 0);
 })();
 
 // ---- the photos: kept in IndexedDB, shown through a blob: address ----
@@ -1190,6 +1596,7 @@ function editOpen(id) {
   editFill();
   ui.editor.setAttribute('data-open', '1');
   document.documentElement.setAttribute('data-mp-edit', '1');
+  editMini();
   retheme();
   requestCompactSize();                // (the compact window makes room for the editor beside it)
   setTimeout(function () { relayout(); editFrame(); }, 60);
@@ -1197,11 +1604,27 @@ function editOpen(id) {
 function editHide() {
   if (ui.editor) ui.editor.setAttribute('data-open', '0');
   document.documentElement.removeAttribute('data-mp-edit');
+  editMini();
   requestCompactSize();
   setTimeout(relayout, 60);
 }
 function editing() { return !!ui.editor && ui.editor.getAttribute('data-open') === '1'; }
 var EDIT_W = 332;                      // the editor's width (player.css: #mp-editor)
+// The player beside the editor is the preview. Unless the window is very wide
+// there is no room for all of it there: it is shown smaller then - whole, and
+// laid out exactly as it is without the editor (player.css: data-mp-mini) -
+// instead of being squeezed into what is left.
+var MINI_MIN = 560, MINI_MAX = 1640;
+function editMini() {
+  var root = document.documentElement, W = window.innerWidth;
+  if (editing() && S.mode === 'full' && W >= MINI_MIN && W < MINI_MAX) {
+    root.style.setProperty('--mp-mini', ((W - EDIT_W) / W).toFixed(4));
+    root.setAttribute('data-mp-mini', '1');
+  } else if (root.hasAttribute('data-mp-mini')) {
+    root.removeAttribute('data-mp-mini');
+    root.style.removeProperty('--mp-mini');
+  }
+}
 // what the editor's controls show, from the theme being edited
 function editFill() {
   var d = USER.draft, ed = ui.editor, els, i, k, p;
@@ -1324,7 +1747,8 @@ function viewOf(p, W, H) {
 // How big a part of the player is (CSS pixels) - as it is when the editor is
 // closed - or null when it is not on screen now.
 function areaBox(k) {
-  var W = window.innerWidth, H = window.innerHeight, compact = S.mode === 'compact', ed = editing() && W >= (compact ? 780 : 900) ? EDIT_W : 0, el;
+  var W = window.innerWidth, H = window.innerHeight, compact = S.mode === 'compact', el;
+  var ed = editing() && !document.documentElement.hasAttribute('data-mp-mini') && W >= (compact ? 780 : 900) ? EDIT_W : 0;
   if (k === 'app') return [compact ? W - ed : W, H];
   if (k === 'mini') return compact ? [W - ed, H] : compactSize();
   if (k === 'top') return ui.strip && ui.deck ? [compact ? W - ed : W, ui.strip.offsetHeight + ui.deck.offsetHeight] : null;
@@ -2140,7 +2564,7 @@ function bindMusic(m) {
   on('playbackTimeDidChange', lyKick);        // (paused, the music moved by hand: the lyrics follow it - see lyKick)
   on('playbackDurationDidChange', refreshTime);
   on('queueItemsDidChange', onQueue);
-  on('queuePositionDidChange', function () { refreshItem(); });
+  on('queuePositionDidChange', function () { refreshItem(); queueMore(); });
   on('playbackVolumeDidChange', refreshVolume);
   on('shuffleModeDidChange', refreshModes);
   on('repeatModeDidChange', refreshModes);
@@ -2153,7 +2577,7 @@ function bindMusic(m) {
 }
 
 function onQueue() {
-  S.queueChangedAt = performance.now();
+  if (!(S.more && S.more.busy) && performance.now() - QV.mine > 800) S.queueChangedAt = performance.now();
   rcQueue();
   clearTimeout(onQueue.t);
   onQueue.t = setTimeout(renderQueue, 80);
@@ -2169,6 +2593,7 @@ function onItem() {
   onState();
   lyRefresh();
   vzSongOsd();
+  queueMore();
 }
 
 function onState() {
@@ -2334,6 +2759,7 @@ function rcNote() {
     list.push(ids[i]);
   }
   var note = { ids: list, pos: at, id: ids[pos], t: Math.floor(t), shuffle: shuffleOn(), repeat: null };
+  note.more = ids.slice(i).filter(Boolean).concat(S.more ? S.more.ids : []);        // what is to follow these (keepMore)
   try { if (typeof m.repeatMode === 'number') note.repeat = m.repeatMode; } catch (e) {}
   return note;
 }
@@ -2475,6 +2901,7 @@ function rcStart(note, back, what) {
   var rec = S.recIds;                      // the same queue again: its recommended songs stay marked
   startQueue({ songs: note.ids, startWith: note.pos }, undefined, { id: note.id, cid: note.id });
   S.recIds = rec;
+  keepMore(note.ids, note.more || []);
   var tok = S.startTok, started = 0;
   S.starting.then(function () { started = performance.now(); });
   (function look() {
@@ -2591,6 +3018,7 @@ document.addEventListener('error', function (e) {
   if (!n || typeof n !== 'object' || !Array.isArray(n.ids) || !n.ids.length || n.ids.length > QUEUE_CHUNK + 30) return;
   if (!(Date.now() - n.at < 120000) || !(n.pos >= 0 && n.pos < n.ids.length) || n.pos !== Math.floor(n.pos)) return;
   for (i = 0; i < n.ids.length; i++) if (typeof n.ids[i] !== 'string' || !RC_SONG.test(n.ids[i])) return;
+  n.more = (Array.isArray(n.more) ? n.more : []).filter(function (id) { return typeof id === 'string' && RC_SONG.test(id); });
   n.id = n.ids[n.pos];
   n.t = n.t > 0 && n.t < 86400 ? Math.floor(n.t) : 0;
   n.shuffle = !!n.shuffle;
@@ -2735,6 +3163,8 @@ function refreshVolume() {
     var pos = posFromVol(S.music.volume || 0);
     setSlider(ui.vol, pos);
     ui.vol.title = 'Volume ' + Math.round(pos * 100) + '%  (scroll over it for fine steps)';
+    setAttr(ui.mute, 'aria-pressed', S.music.volume > 0 ? 'false' : 'true');
+    ui.mute.title = S.music.volume > 0 ? 'Mute (M)' : 'Muted: press to hear it again (M)';
   } catch (e) {}
 }
 
@@ -2752,6 +3182,7 @@ function refreshModes() {
   ui.shuffle.setAttribute('aria-pressed', shuffle ? 'true' : 'false');
   ui.repeat.setAttribute('data-on', repeat === 'none' ? '0' : '1');
   ui.repeat.setAttribute('aria-pressed', repeat === 'none' ? 'false' : 'true');
+  ui.repeat.setAttribute('data-one', repeat === 'one' ? '1' : '0');
   ui.repeatLabel.textContent = repeat === 'one' ? 'REPEAT 1' : repeat === 'all' ? 'REPEAT ALL' : 'REPEAT';
 }
 
@@ -2790,7 +3221,9 @@ function setMarquee(text, force) {
 // full and the compact player asks for the queue again too, while a long
 // queue is thousands of rows: they are only made again when what they show
 // is not the same.
-var QV = { sig: null, rows: [], cur: null };
+// sel: the row chosen in it, on: it was the last thing clicked (its keys then
+// belong to the queue), undo: what came next before the last change made here.
+var QV = { sig: null, rows: [], cur: null, sel: null, on: false, undo: null, mine: -1e9, cutAt: -1e9 };
 function renderQueue() {
   if (!ui.app) return;
   var items = queueItems(), list = ui.list;
@@ -2799,12 +3232,14 @@ function renderQueue() {
       QV.sig = '';
       QV.rows = [];
       QV.cur = null;
-      list.replaceChildren(h('div', { class: 'mpc-empty' },
+      list.replaceChildren(ui.plKanji, h('div', { class: 'mpc-empty' },
         h('div', { text: 'The queue is empty. Play a song, album or playlist from your library and it shows up here.' })));
     }
     ui.count.textContent = '';
     ui.total.textContent = '0曲';
+    ui.total.removeAttribute('title');
     refreshChips();
+    queueKeys();
     return;
   }
   var total = 0, max = Math.min(items.length, 3000), infos = [], ids = [], recs = [], sig = [items.length], i, info;
@@ -2830,20 +3265,218 @@ function renderQueue() {
         h('span', { class: 't', text: (info.artist ? info.artist + ' - ' : '') + info.title }),
         h('span', { class: 'd', text: info.dur ? fmt(info.dur) : '' })));
     }
-    list.replaceChildren(frag);
+    list.replaceChildren(ui.plKanji, frag);
     QV.sig = sig;
     QV.rows = rows;
     QV.cur = null;
   }
-  var count = items.length + (items.length === 1 ? ' TRACK' : ' TRACKS'), sum = items.length + '曲 / ' + fmt(total);     // 曲 = songs
+  // (a long list is handed over in pieces: how many songs are still to follow, see queueMore)
+  var later = S.more ? S.more.ids.length : 0;
+  var count = items.length + (items.length === 1 ? ' TRACK' : ' TRACKS'), sum = items.length + (later ? ' + ' + later : '') + '曲 / ' + fmt(total);     // 曲 = songs
   if (ui.count.textContent !== count) ui.count.textContent = count;
-  if (ui.total.textContent !== sum) ui.total.textContent = sum;
+  if (ui.total.textContent !== sum) {
+    ui.total.textContent = sum;
+    if (later) ui.total.title = items.length + ' songs are in the queue, ' + later + ' more follow by themselves';
+    else ui.total.removeAttribute('title');
+  }
+  if (made) queueReselect();
+  queueKeys();
   refreshChips();
   // a new queue, or a new song playing: show it; songs added or moved: stay
   // where the listener was looking
   var key = curKey();
   if (key !== S.queueKey) { S.queueKey = key; markCurrent(true); }
   else { if (made) list.scrollTop = keep; markCurrent(false); }
+}
+
+// ---- changing what comes next ----
+// The songs after the one playing can be taken out of the queue (the x on
+// the row, or Delete), dragged to another place (or Alt with an arrow key),
+// and cleared all at once; UNDO, on the CLEAR key for a while, brings back
+// what there was. The song playing and the ones before it stay as they are:
+// Apple's player knows its place in the queue by number, and does not notice
+// when something before it goes.
+function queueCan() { var q = S.music && S.music.queue; return !!q && typeof q.spliceQueueItems === 'function' && typeof q.queueItem === 'function'; }
+function rowOpen(row) { return !!row && queueCan() && +row.getAttribute('data-i') > queuePos(); }
+// where that row's song is by now (-1: not among the songs to come)
+function queueAt(i, id) {
+  var items = queueItems(), at = -1, k;
+  if (items[i] && rcItemId(items[i]) === id) at = i;
+  else for (k = 0; k < items.length; k++) if (rcItemId(items[k]) === id && (at < 0 || Math.abs(k - i) < Math.abs(at - i))) at = k;
+  return at > queuePos() ? at : -1;
+}
+function queueSlice(from, to) {        // Apple's own entries for those places
+  var q = S.music.queue, out = [], k;
+  for (k = from; k < to; k++) out.push(q.queueItem(k));
+  return out;
+}
+// Is there something to undo, and is this still the queue it was done to?
+// (Another one may have been started since, on Apple's own page say.)
+function undoGood() {
+  var u = QV.undo, k, n = u && queueCan() ? queueItems().length : 0;
+  for (k = 0; k < n; k++) if (u.all.has(S.music.queue.queueItem(k))) return true;
+  return false;
+}
+// fn does it; what came next is kept, for UNDO
+function queueChange(fn) {
+  var pos = queuePos(), all = queueSlice(0, queueItems().length), more = S.more, given = more ? more.given : 0, prev = undoGood() ? QV.undo : null;
+  QV.mine = performance.now();
+  try { fn(S.music.queue, pos); } catch (e) { dlog('queue: could not be changed: ' + errText(e)); notice('THE QUEUE COULD NOT BE CHANGED'); return; }
+  QV.undo = { all: new Set(all), was: all.slice(pos + 1), more: more, given: given, prev: prev };      // (one step back for each change)
+  clearTimeout(QV.undoT);
+  QV.undoT = setTimeout(function () { QV.undo = null; queueKeys(); }, 20000);
+  renderQueue();
+}
+function queueRemove(i, id) {
+  var at = queueAt(i, id);
+  if (at < 0 || !queueCan()) return;
+  queueChange(function (q) {
+    q.spliceQueueItems(at, 1);
+    if (S.more) S.more.given--;                          // (queueMore tells its own queue by its length)
+  });
+}
+// to: the place it goes in front of
+function queueMove(i, id, to) {
+  var at = queueAt(i, id);
+  to = Math.max(queuePos() + 1, Math.min(queueItems().length, to));
+  if (at < 0 || !queueCan() || to === at || to === at + 1) return;
+  queueChange(function (q) {
+    var it = q.spliceQueueItems(at, 1);
+    q.spliceQueueItems(to > at ? to - 1 : to, 0, it);
+  });
+}
+function queueClear() {
+  if (!queueCan() || queueItems().length - 1 <= queuePos()) return;
+  queueChange(function (q, pos) {
+    q.spliceQueueItems(pos + 1, queueItems().length - pos - 1);
+    S.more = null;
+  });
+}
+// UNDO: what came next comes next again - without what has been played
+// meanwhile, and with what was added meanwhile behind it.
+function queueUndo() {
+  var u = undoGood() ? QV.undo : null, pos, now, seen, had;
+  QV.undo = u && u.prev;
+  if (u) {
+    pos = queuePos();
+    now = queueSlice(pos + 1, queueItems().length);
+    seen = new Set(queueSlice(0, pos + 1));
+    had = new Set(u.was);
+    QV.mine = performance.now();
+    try {
+      S.music.queue.spliceQueueItems(pos + 1, now.length, u.was.filter(function (x) { return !seen.has(x); }).concat(now.filter(function (x) { return !had.has(x); })));
+      if (u.more && (!S.more || S.more === u.more)) { S.more = u.more; S.more.given = u.given; }
+    } catch (e) { dlog('queue: undo: ' + errText(e)); }
+  }
+  renderQueue();
+}
+// the CLEAR key, and UNDO in its place
+function queueKeys() {
+  var k = ui.qClear, undo = undoGood(), say = undo ? 'UNDO' : 'CLEAR';
+  if (!k) return;
+  k.hidden = !undo && !(queueCan() && queueItems().length - 1 > queuePos());
+  if (k.textContent === say) return;
+  k.textContent = say;
+  k.title = undo ? 'Bring back what came next' : 'Take out everything after the song that is playing (it can be undone)';
+}
+function queueSelect(row) {
+  var old = ui.list.querySelector('.mpc-row[data-sel="1"]');
+  if (old && old !== row) old.removeAttribute('data-sel');
+  QV.sel = row ? { i: +row.getAttribute('data-i'), id: row.getAttribute('data-id') || '' } : null;
+  if (row) row.setAttribute('data-sel', '1');
+}
+// the rows were made again: the song that was chosen still is (or the one that took its place)
+function queueReselect() {
+  var s = QV.sel, best = null;
+  if (!s) return;
+  QV.rows.forEach(function (row, k) {
+    if (row.getAttribute('data-id') === s.id && (!best || Math.abs(k - s.i) < Math.abs(+best.getAttribute('data-i') - s.i))) best = row;
+  });
+  queueSelect(best || (QV.on && QV.rows[Math.min(s.i, QV.rows.length - 1)]) || null);
+}
+// the x: one key, on the row under the pointer
+function onQueueOver(e) {
+  var row = e.target.closest && e.target.closest('.mpc-row');
+  if (e.pointerType === 'touch' || (QDRAG && QDRAG.on)) return;
+  if (!row || !rowOpen(row)) { ui.qx.remove(); return; }
+  if (ui.qx.parentNode !== row) row.appendChild(ui.qx);
+}
+function queueKey(e) {
+  var row = QV.on && deckShown() && panelOn('pl') ? ui.list.querySelector('.mpc-row[data-sel="1"]') : null, k = e.key, up = k === 'ArrowUp', i, id, next;
+  if (!row || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+  i = +row.getAttribute('data-i');
+  id = row.getAttribute('data-id') || '';
+  if (!e.altKey && (k === 'Delete' || k === 'Backspace')) { queueRemove(i, id); return true; }
+  if (up || k === 'ArrowDown') {
+    if (e.altKey) { if (rowOpen(row)) queueMove(i, id, up ? i - 1 : i + 2); }
+    else {
+      if (S.mode !== 'full') return false;               // (compact: the volume)
+      next = QV.rows[i + (up ? -1 : 1)];
+      if (next) queueSelect(next);
+    }
+    row = ui.list.querySelector('.mpc-row[data-sel="1"]');
+    if (row) row.scrollIntoView({ block: 'nearest' });
+    return true;
+  }
+  if (k === 'Enter' && !e.altKey) { if (i !== curIndex()) jumpTo(i, id); return true; }
+  return false;
+}
+// ---- dragging a song to another place in the queue ----
+var QDRAG = null;
+function onQueueDown(e) {
+  var row = e.target.closest && e.target.closest('.mpc-row');
+  if (e.button !== 0 || e.pointerType === 'touch' || !row || e.target.closest('.mpc-x') || !rowOpen(row)) return;
+  QDRAG = { i: +row.getAttribute('data-i'), id: row.getAttribute('data-id') || '', x: e.clientX, y: e.clientY, pid: e.pointerId, on: false, slot: -1 };
+}
+function onQueueMove(e) {
+  var d = QDRAG;
+  if (!d || e.pointerId !== d.pid) return;
+  d.at = e.clientY;
+  if (!d.on) {
+    if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return;
+    d.on = true;
+    try { ui.list.setPointerCapture(e.pointerId); } catch (x) {}
+    ui.qx.remove();
+    d.mark = h('div', { class: 'mpa-drop mpc-drop' });
+    ui.list.setAttribute('data-dragging', '1');
+    queueRoll();
+  }
+  e.preventDefault();
+  queueSlot();
+}
+// where it would land: the lit line
+function queueSlot() {
+  var d = QDRAG, list = ui.list, box = list.getBoundingClientRect(), y = Math.max(box.top + 2, Math.min(box.bottom - 3, d.at));
+  var el = list.ownerDocument.elementFromPoint(box.left + 24, y), row = el && el.closest('.mpc-row'), n = QV.rows.length, last = QV.rows[n - 1], b;
+  if (!last) return;
+  if (row) { b = row.getBoundingClientRect(); d.slot = +row.getAttribute('data-i') + (y > b.top + b.height / 2 ? 1 : 0); }
+  else if (y > last.getBoundingClientRect().bottom) d.slot = n;
+  d.slot = Math.max(queuePos() + 1, Math.min(n, d.slot));
+  if (!d.mark.isConnected) list.appendChild(d.mark);     // (also when the rows were made again meanwhile)
+  row = QV.rows[d.i];
+  if (row && row.getAttribute('data-id') === d.id) row.setAttribute('data-drag', '1');
+  d.mark.style.top = (d.slot < n ? QV.rows[d.slot].offsetTop : last.offsetTop + last.offsetHeight) - 1 + 'px';
+}
+// held at the top or the foot of the list: it rolls on
+function queueRoll() {
+  var d = QDRAG, box, by;
+  if (!d || !d.on) return;
+  box = ui.list.getBoundingClientRect();
+  by = d.at < box.top + 24 ? -6 : d.at > box.bottom - 24 ? 6 : 0;
+  if (by) { ui.list.scrollTop += by; queueSlot(); }
+  drawWin().requestAnimationFrame(queueRoll);
+}
+function onQueueUp(e) {
+  var d = QDRAG, row;
+  if (!d || (e && e.pointerId !== d.pid)) return;
+  QDRAG = null;
+  if (!d.on) return;
+  try { ui.list.releasePointerCapture(d.pid); } catch (x) {}
+  d.mark.remove();
+  ui.list.removeAttribute('data-dragging');
+  row = ui.list.querySelector('.mpc-row[data-drag]');
+  if (row) row.removeAttribute('data-drag');
+  if (e && e.type === 'pointerup' && d.slot >= 0) { QV.sel = { i: d.i, id: d.id }; queueMove(d.i, d.id, d.slot); }
 }
 
 // Songs queued from the recommendations window, by their ids (catalog and
@@ -2874,7 +3507,7 @@ function markCurrent(scroll) {
   QV.cur = row;
   if (row) {
     if (row !== old) row.setAttribute('data-cur', '1');
-    if (scroll && deckShown() && S.showPl) {
+    if (scroll && deckShown() && panelOn('pl')) {
       try { row.scrollIntoView({ block: 'nearest' }); } catch (e) {}
     }
   }
@@ -2883,9 +3516,17 @@ function markCurrent(scroll) {
 function onListClick(e) {
   var row = e.target.closest && e.target.closest('.mpc-row');
   if (!row) return;
-  var prev = ui.list.querySelector('.mpc-row[data-sel="1"]');
-  if (prev) prev.removeAttribute('data-sel');
-  row.setAttribute('data-sel', '1');
+  if (e.target.closest('.mpc-x')) {
+    if (e.type !== 'click') return;
+    var place = +row.getAttribute('data-i');
+    QV.cutAt = performance.now();
+    queueRemove(place, row.getAttribute('data-id') || '');
+    if (rowOpen(QV.rows[place])) QV.rows[place].appendChild(ui.qx);        // (the next one is under the pointer now)
+    return;
+  }
+  if (performance.now() - QV.cutAt < 600) return;        // (a second click on the x that found the row instead: not meant to play it)
+  queueSelect(row);
+  QV.on = true;
   if (e.type === 'dblclick') jumpTo(parseInt(row.getAttribute('data-i'), 10), row.getAttribute('data-id') || '');
 }
 
@@ -3239,7 +3880,7 @@ function onControl(d) {
   if (cmd === 'pause') {
     if (playing) ACT.pause();
     answer('ok');
-  } else if (cmd === 'resume' || cmd === 'play') {
+  } else if (cmd === 'resume' || (cmd === 'play' && !arg.trim())) {      // ("play" with a name is a playlist: below)
     if (!playing) ACT.play();
     answer('ok');
   } else if (cmd === 'toggle') {
@@ -4076,49 +4717,78 @@ var EFFECTS = [
     '}'
   ] },
 
-  // Pieces of coloured glass tumbling between six mirrors. Each piece lights
-  // up with its own band of the music; with nothing playing they keep turning.
+  // A ride down a three-sided hall of mirrors that never ends. Its walls are
+  // ribs carved in rainbow stripes, with jewels set in the rings; the same
+  // tracery runs again, smaller, along the top of every rib, and a second
+  // wall shows far behind. The colours pass through three moods (the whole
+  // spectrum, embers, jade). The music drives the ride: the low end pushes
+  // it on, each stripe and jewel lights with its own band, and a beat sends
+  // a pulse out along the ribs. With nothing playing it glides on, lights low.
   { id: 'kaleido', name: 'Kaleidoscope', jp: '万華鏡', src: [
-    'vec3 glass(vec2 g, float t, float lift){',
-    '  vec2 id = floor(g), f = fract(g), who = vec2(0.0);',
-    '  float d1 = 8.0, d2 = 8.0;',
-    '  for (int j = -1; j <= 1; j++) {',
-    '    for (int i = -1; i <= 1; i++) {',
-    '      vec2 o = vec2(float(i), float(j));',
-    '      vec2 h = hash22(id + o + 0.5);',
-    '      vec2 at = o + 0.5 + 0.38 * sin(t * (0.5 + h.yx) + TAU * h) - f;',
-    '      float d = dot(at, at);',
-    '      if (d < d1) { d2 = d1; d1 = d; who = id + o; } else if (d < d2) { d2 = d; }',
-    '    }',
-    '  }',
-    '  d1 = sqrt(d1); d2 = sqrt(d2);',
-    '  float edge = d2 - d1;',
-    '  vec2 h = hash22(who + 7.3);',
-    '  vec3 ink = pal(h.x + 0.03 * t);',
-    '  ink = mix(ink * ink, ink, 0.4) * 1.2;                                   // deeper: jewel colours',
-    '  ink = mix(ink, vec3(1.0, 0.96, 0.88), step(0.88, h.y) * 0.8);            // a few clear pieces',
-    '  ink *= step(0.14, h.y);                                                 // and a few gaps',
-    '  float band = spec(0.04 + 0.8 * fract(h.x * 7.0 + h.y * 3.0));',
-    '  float body = smoothstep(0.012, 0.075, edge);                            // dark lines between the pieces',
-    '  float facet = 0.6 + 0.4 * smoothstep(0.0, 0.5, edge) + 0.22 * smoothstep(0.4, 0.0, d1);',
-    '  return ink * body * facet * (lift + 0.7 * band);',
+    '// one stripe: a turn of the spectrum between dark edges, in the colours of the hour (w: prism, ember, jade)',
+    'vec3 stripe(float x, vec3 w){',
+    '  vec3 a = clamp(1.4 - abs(4.4 * x - vec3(1.1, 2.2, 3.3)), 0.0, 1.0);          // red, yellow, green, blue',
+    '  a = a * a * (3.0 - 2.0 * a);',
+    '  vec3 ember = min(vec3(a.r + a.g + 0.85 * a.b, 0.62 * a.g + 0.1 * a.r + 0.3 * a.r * a.g, 0.7 * a.b), 1.0);',
+    '  vec3 jade = vec3(0.55 * a.b + 0.25 * a.r, 0.75 * a.g + 0.3 * a.r + 0.1 * a.b, 0.6 * a.b + 0.2 * a.g) * 0.85;',
+    '  return (a * w.x + ember * w.y + jade * w.z) * smoothstep(0.0, 0.10, x) * smoothstep(1.0, 0.90, x);',
+    '}',
+    '// A wall of the hall, tile by tile: a frame round each tile and an eight-sided ring in it.',
+    '// x = how high the ribs stand, y = how far from them, z = how far out from the middle of the tile, w = which tile',
+    'vec4 wall(vec2 z, float k){',
+    '  vec2 q = abs(fract(z) - 0.5);',
+    '  if (q.x < q.y) q = q.yx;',
+    '  float oct = max(q.x, (q.x + q.y) * 0.7071);',
+    '  float d = min(abs(oct - 0.27 - k), 0.5 - q.x);',
+    '  return vec4(max(1.0 - d / 0.15, 0.0), d, oct / (0.12 + k), hash21(floor(z) + 3.7));',
+    '}',
+    '// the picture -> the three walls of the hall: x across a wall (mirrored at its middle), y how far down the hall',
+    'vec2 hall(vec2 p){',
+    '  float a = atan(p.x, p.y), s = PI / 3.0;',
+    '  float b = mod(a + s, 2.0 * s) - s;',
+    '  return vec2(abs(tan(b)) / tan(s) * 1.5, log(length(p) * cos(b) + 0.08) * 0.6);',
     '}',
     'vec3 fx(vec2 uv, vec2 p){',
-    '  float t = uTime * 0.08 + uFlow * 0.20;                                  // turns slowly; the music turns it faster',
-    '  float sector = TAU / 6.0;',
-    '  vec2 z = p * (1.0 - 0.05 * uBass - 0.03 * uBeat);',
-    '  float r = length(z), a = atan(z.y, z.x) + 0.06 * uTime + 0.4 * sin(uTime * 0.13);',
-    '  a = abs(mod(a, sector) - 0.5 * sector);                                 // the mirrors',
-    '  vec2 q = r * vec2(cos(a), sin(a));',
-    '  vec2 g = rot(0.35 * t) * q * 2.6 + vec2(1.3 * sin(t * 0.61), 1.1 * cos(t * 0.47)) + vec2(0.4 * t, uSeed);',
-    '  vec3 c = glass(g, t * 2.0, 0.62);',
-    '  vec2 g2 = rot(1.0 - 0.5 * t) * q * 5.8 + vec2(-0.7 * t, 0.9 * sin(t * 0.8)) + 31.7;',
-    '  vec3 fine = glass(g2, t * 3.0, 0.55);',
-    '  c = mix(c, c * fine * 2.2 + fine * 0.08, 0.5);                           // a second, finer plate of glass in front',
-    '  c *= (1.0 + 0.22 * uBeat) * (1.1 - 0.22 * r);',
-    '  c += pal(uTime * 0.07) * (0.10 + 0.5 * uBeat) * exp(-r * r * 40.0);',
-    '  c = mix(c, prev(toUv(rot(0.01) * p * 0.985)), 0.28);                     // a soft glow that drifts outwards',
-    '  return c;',
+    '  float tm = uTime * 0.05 + uFlow * 0.06;                                         // the ride: on and on, faster when the music pushes',
+    '  vec2 q = rot(0.25 * sin(uTime * 0.05) + 0.1 * tm) * p * (1.0 - 0.06 * uBass - 0.03 * uBeat);',
+    '  float e = 2.0 / uRes.y, k = 0.04 * sin(tm * 0.7);',
+    '  vec2 dz = vec2(0.0, -tm), hq = hall(q);',
+    '  vec4 w0 = wall(hq + dz, k);',
+    '  float h = w0.x, hx = wall(hall(q + vec2(e, 0.0)) + dz, k).x, hy = wall(hall(q + vec2(0.0, e)) + dz, k).x;',
+    '  vec2 g = vec2(hx - h, hy - h) / e;                                             // which way the rib slopes here',
+    '  float m = mod(uTime / 36.0 + uSeed, 3.0);',
+    '  vec3 mood = smoothstep(0.65, 0.35, abs(mod(m - vec3(0.0, 1.0, 2.0) + 1.5, 3.0) - 1.5));',
+    '  // the ribs: stripes that follow their shape, each lit by its own band of the music',
+    '  float F = 2.4, x = h * F + 0.6 * tm + 0.12 * uBeat;',
+    '  float fade = sat(1.0 / (length(g) * F * e * 3.2 + 0.0001));                    // stripes too fine to draw melt into one colour',
+    '  vec3 c = mix(stripe(0.4, mood) * 0.5, stripe(fract(x), mood), fade);',
+    '  c *= 0.85 + 0.7 * spec(0.05 + 0.8 * fract(floor(x) * 0.37));',
+    '  vec3 nrm = normalize(vec3(-g * 0.03, 1.0));',
+    '  c *= 0.7 + 0.5 * max(dot(nrm, normalize(vec3(0.4, 0.5, 0.75))), 0.0);',
+    '  c *= (0.4 + 0.8 * pow(h, 0.6)) * (0.8 + 0.3 * sin(hq.y * 9.0 - uTime * 0.8 - 3.0 * tm));   // round ribs, and light running down the hall',
+    '  c += pow(max(dot(nrm, normalize(vec3(0.2, 0.4, 1.0))), 0.0), 24.0) * 0.25;',
+    '  // along the top of each rib runs the same tracery again, four times smaller',
+    '  vec4 w1 = wall((hq + dz) * 4.0 + 0.5, 0.0);',
+    '  float fade1 = sat(1.0 / (length(g) * 6.0 * e * 3.2 + 0.0001));',
+    '  vec3 inlay = stripe(fract(w1.x * 1.5 + 0.5 - 0.6 * tm), mood) * smoothstep(0.05, 0.3, w1.x) * 1.15;',
+    '  c = mix(c, mix(stripe(0.4, mood) * 0.45, inlay, fade1), smoothstep(0.74, 0.79, h));',
+    '  // between the ribs: a second wall far behind ...',
+    '  float rib = smoothstep(0.02, 0.12, h);',
+    '  vec4 wb = wall(vec2(hq.x * 2.0 / 1.5, hq.y * 2.0 - 0.8 * tm + 0.37), -k);',
+    '  vec3 back = stripe(fract(wb.x * 2.0 - 0.4 * tm), mood) * smoothstep(0.02, 0.12, wb.x) * mix(0.35, 1.0, fade1) * 0.3;',
+    '  // ... and in some of the rings a jewel, cut like a stone (a flat top, a bright edge)',
+    '  float gem = step(w0.z, 1.0) * step(w0.w, 0.6);',
+    '  vec3 jewel = stripe(0.14 + 0.72 * fract(w0.w * 17.3 + 0.2 * tm), mood) * (0.3 + 0.7 * w0.z * w0.z) * (0.5 + 1.3 * spec(0.04 + 0.8 * fract(w0.w * 13.0)));',
+    '  jewel *= 1.0 + 0.45 * step(w0.z, 0.5);',
+    '  jewel += vec3(1.0, 0.97, 0.9) * (smoothstep(0.80, 0.98, w0.z) * 0.7 + smoothstep(0.06, 0.0, abs(w0.z - 0.5)) * 0.25);',
+    '  c = mix(mix(back, jewel, gem), c, rib);',
+    '  c += stripe(0.5, mood) * 0.3 * exp(-max(w0.y - 0.15, 0.0) * 30.0) * (1.0 - rib) * (1.0 - gem) * (0.6 + 0.8 * uBass);   // the glow of the ribs in the dark between them',
+    '  float r = length(p);',
+    '  c += stripe(0.38, mood) * exp(-r * r * 26.0) * (0.35 + 0.6 * uBeat);            // the light at the end of the hall',
+    '  c *= (1.08 - 0.2 * r) * (1.0 + 0.15 * uBeat);',
+    '  // what was drawn before drifts outwards, each colour a little further: a glow with rainbow edges',
+    '  vec3 was = vec3(prev(toUv(p * 0.988)).r, prev(toUv(p * 0.982)).g, prev(toUv(p * 0.976)).b);',
+    '  return mix(c, was, 0.24);',
     '}'
   ] },
 
@@ -4534,7 +5204,7 @@ var VZ = {
   seed: Math.random() * 50, osdTimer: 0, idleTimer: 0, c1: [0.5, 0.8, 1], c2: [1, 0.8, 0.4]
 };
 
-function vzVisible() { return !!ui.vzPanel && S.showViz && deckShown() && S.seen && !drawDoc().hidden; }
+function vzVisible() { return !!ui.vzPanel && panelOn('viz') && deckShown() && S.seen && !drawDoc().hidden; }
 function vzKick() { if (!VZ.raf && vzVisible()) VZ.raf = nextFrame(vzFrame); }
 
 function vzColors() {
@@ -4944,7 +5614,7 @@ function vzOsd(ja, en) {
 }
 // in the big view, name the song when it changes
 function vzSongOsd() {
-  if (!S.vizBig || !S.showViz) return;
+  if (!S.vizBig || !panelOn('viz')) return;
   var info = itemInfo(nowItem());
   if (info.id) vzOsd('♪', (info.artist ? info.artist + ' - ' : '') + info.title);
 }
@@ -4960,8 +5630,14 @@ function vzMenuSync() {
 }
 function vzMenu(open) {
   if (!ui.vzMenu) return;
+  var doc = ui.vzMenu.ownerDocument, back = !open && ui.vzMenu.contains(doc.activeElement), key;
   ui.vzMenu.hidden = !open;
   if (open) vzMenuSync();
+  // from the keyboard: the effect that is on is the one the arrows start at;
+  // closed again, the key that opened it has the focus
+  if (open && byKey()) key = ui.vzMenu.querySelector('[aria-pressed="true"]') || ui.vzMenu.querySelector('.mpv-item');
+  else if (back) key = ui.vzPanel.querySelector('[data-act="vizlist"]');
+  if (key) key.focus();
 }
 // LIVE = drawing the real sound, DEMO = the built-in tune stands in
 function vzStatus() {
@@ -5003,8 +5679,10 @@ function vzIdle(idle) {
 function setVizBig(on) {
   on = !!on && deckShown();
   if (on && !S.showViz) setPanel('viz', true);
+  if (on && !panelOn('viz')) { FIT.back = FIT.peek; fitPeek('viz'); }     // (folded, in a small window)
   S.vizBig = on;
   syncPanels();
+  if (!on && FIT.back != null) { fitPeek(FIT.back); FIT.back = null; }
   vzIdle(false);
   if (on) vzSongOsd();
   lyBigLine();
@@ -5062,7 +5740,7 @@ var LY = {
   drawn: null, at: -1   // the lyrics last followed, and the place in the song they were drawn for
 };
 
-function lyVisible() { return !!ui.lyPanel && S.showLyr && deckShown(); }
+function lyVisible() { return !!ui.lyPanel && panelOn('lyr') && deckShown(); }
 // The lyrics follow the song while it plays. Paused, a single look does: one
 // more only when the lines are new or the music was moved (a seek) - this is
 // asked every second (the safety net) and at every move of the music.
@@ -5324,7 +6002,7 @@ function lySetActive(i, now) {
 // The line being sung, laid over the big visualizer.
 function lyBigLine() {
   if (!ui.vzLyric) return;
-  var ln = S.vizBig && S.showLyr && LY.data && LY.data.synced && LY.active >= 0 ? LY.data.lines[LY.active] : null;
+  var ln = S.vizBig && (panelOn('lyr') || S.showLyr) && LY.data && LY.data.synced && LY.active >= 0 ? LY.data.lines[LY.active] : null;
   if (!ln || ln.gap) { ui.vzLyric.setAttribute('data-show', '0'); return; }
   ui.vzLyricT.textContent = ln.t;
   ui.vzLyricS.textContent = (LY.roma && ln.ro) || (LY.trans && ln.tr) || '';
@@ -5356,6 +6034,7 @@ var DB = {
   songs: [],            // [{id, cid, n, a, al, d, art, tn}] - may have holes while loading
   songsTotal: -1,
   songsState: 'idle',   // idle | loading | done
+  songsErr: null,       // what went wrong the last time they were loaded
   tracks: {},           // 'playlist:<id>' / 'album:<id>' -> songs
   artistAlbums: {},     // artist id -> albums
   kept: {},             // 'c.songs' / 'c.albums' / 'c.artists' -> the list as the saved copy holds it (keepList)
@@ -5365,7 +6044,18 @@ var DB = {
 function api(path, params) {
   var m = S.music;
   if (!m || !m.api || typeof m.api.music !== 'function') return Promise.reject(new Error('player not ready'));
-  return m.api.music(path, params || {}).then(function (res) { return (res && res.data) || {}; });
+  return m.api.music(path, params || {}).then(function (res) {
+    var d = (res && res.data) || {}, first = d.errors && d.errors[0];
+    // (Apple refusing something is an answer too: one with "errors" in it and
+    // nothing else. Taken for a list, that would be an empty one - which is
+    // right for "not found", the answer for a playlist without songs.)
+    if (first && !d.data && !d.results && String(first.status) !== '404') {
+      var e = new Error(first.detail || first.title || 'Apple Music answered ' + first.status);
+      e.status = +first.status || 0;
+      throw e;
+    }
+    return d;
+  });
 }
 
 function packSong(x) {
@@ -5504,8 +6194,17 @@ function sameList(a, b) {
 function loadSongs(onProgress) {
   if (DB.songsState !== 'idle') return;
   DB.songsState = 'loading';
+  DB.songsErr = null;
   var haveCopy = DB.songs.length > 0;
-  api('/v1/me/library/songs', { limit: 100, offset: 0 }).then(function (d) {
+  // one page of the list. When it fails it is asked for again, a little later
+  // each time: one request in a hundred going wrong is nothing unusual
+  function ask(offset, tries) {
+    return api('/v1/me/library/songs', { limit: 100, offset: offset }).then(null, function (e) {
+      if (tries < 1) throw e;
+      return pause(4000 / tries).then(function () { return ask(offset, tries - 1); });
+    });
+  }
+  ask(0, 2).then(function (d) {
     var total = (d.meta && d.meta.total) || (d.data || []).length;
     var fresh = new Array(total);
     function put(offset, data) { for (var i = 0; i < data.length; i++) fresh[offset + i] = packSong(data[i]); }
@@ -5516,22 +6215,26 @@ function loadSongs(onProgress) {
     show();
     var offsets = [], o;
     for (o = 100; o < total; o += 100) offsets.push(o);
-    var failed = 0;
     function worker() {
-      if (!offsets.length) return Promise.resolve();
+      if (!offsets.length || DB.songsErr) return Promise.resolve();
       var off = offsets.shift();
-      return api('/v1/me/library/songs', { limit: 100, offset: off })
-        .then(function (dd) { put(off, dd.data || []); show(); }, function () { failed++; })
+      return ask(off, 3)
+        .then(function (dd) { put(off, dd.data || []); show(); }, function (e) { DB.songsErr = e; })
         .then(worker);
     }
     return Promise.all([worker(), worker(), worker()]).then(function () {
-      DB.songs = fresh;
-      DB.songsTotal = total;
-      DB.songsState = failed ? 'idle' : 'done';
-      if (!failed) saveSongs();
+      DB.songsState = DB.songsErr ? 'idle' : 'done';       // (idle: asked for again the next time Songs is opened)
+      if (DB.songsErr) dlog('songs: not all of them could be loaded: ' + errText(DB.songsErr));
+      // Not all of it came: the copy from last time, if there is one, is the
+      // better list and stays. Otherwise what did come, without the gaps.
+      if (!DB.songsErr || !haveCopy) {
+        DB.songs = fresh.filter(Boolean).filter(notGone('songs'));
+        DB.songsTotal = DB.songs.length;
+      }
+      if (!DB.songsErr) saveSongs();
       if (onProgress) onProgress();
     });
-  }).catch(function () { DB.songsState = 'idle'; if (onProgress) onProgress(); });
+  }).catch(function (e) { DB.songsErr = e; DB.songsState = 'idle'; if (onProgress) onProgress(); });
 }
 
 // Songs are saved as plain arrays to keep the copy small - and, as with
@@ -5579,6 +6282,13 @@ function tracksPath(kind, id) {
   var lib = isLibId(kind, id), coll = kind === 'playlist' ? 'playlists' : 'albums';
   return (lib ? '/v1/me/library/' : '/v1/catalog/' + sf + '/') + coll + '/' + id + '/tracks';
 }
+// What was just taken out of the library or a playlist. Apple's lists go on
+// naming it for a while after, and are not believed about it until then.
+var GONE = {};
+function setGone(where, id, on) { if (on) GONE[where + '|' + id] = performance.now() + 120000; else delete GONE[where + '|' + id]; }
+function notGone(where) {
+  return function (s) { return !s || !(GONE[where + '|' + s.id] > performance.now()); };
+}
 // The songs of an album or playlist. One load per list at a time; whoever
 // asks while it is under way (a page opened while the pointer's rest on it
 // already started the load: prefetchTracks) gets its pieces as they come.
@@ -5591,9 +6301,9 @@ function loadTracks(kind, id, onChunk, fresh) {
   if (!run) {
     run = TRK[key] = { part: null, subs: [] };
     run.p = fetchAll(tracksPath(kind, id), {}, packSong, function (part) {
-      run.part = part;
+      run.part = part = part.filter(notGone(key));
       for (var i = 0; i < run.subs.length; i++) run.subs[i](part);
-    }).then(function (list) { DB.tracks[key] = list; delete TRK[key]; return list; },
+    }).then(function (list) { list = list.filter(notGone(key)); DB.tracks[key] = list; delete TRK[key]; return list; },
       function (e) { delete TRK[key]; throw e; });
   }
   if (onChunk) {
@@ -5694,6 +6404,7 @@ var B = {
   view: null,     // what the browser is showing: {kind, ...}
   hist: [],       // where "back" goes
   token: 0,       // bumps on every navigation; late answers for an old view are dropped
+  failed: -1,     // the token of a view that could not be loaded (see showFail)
   vlist: null,
   items: null,    // rows of the current table
   numbered: false,
@@ -5703,6 +6414,9 @@ var B = {
   secs: {},       // search results: section name -> {items, play}
   tiles: null,    // items behind the tiles on screen
   grid: null,     // ...and the element holding those tiles
+  results: false, // are search results on screen
+  redraw: null,   // draws the list on screen again (in another order, or filtered)
+  artRow: null,   // (watches how many artists fit in their row)
   searchTimer: 0
 };
 
@@ -5716,12 +6430,43 @@ function go(view) {
   // (one search replacing another as it is typed is not kept; results that
   // were left by opening something from them are, so Back returns to them)
   if (B.view && viewKey(B.view) !== viewKey(view) && !(B.view.kind === 'search' && view.kind === 'search')) {
+    notePlace();
     B.hist.push(B.view);
     if (B.hist.length > 40) B.hist.shift();
   }
   B.view = view;
   B.navAt = performance.now();
+  fitPeek('');                          // (a panel standing in the list's place makes way for the page asked for)
   renderView();
+}
+// Every view remembers how far down it was scrolled (view.top), so Back - and
+// the way back from the compact player and from Apple's page - returns to the
+// same place, not to the top.
+function notePlace() {
+  if (B.view && !B.place && S.mode === 'full' && ui.bBody.clientHeight) B.view.top = ui.bBody.scrollTop;
+}
+// Lists arrive in pieces, and may be drawn twice (the saved copy, then the
+// fresh one): the place is taken once there is enough of the list, and held
+// for a moment - until somebody scrolls (see where bBody is made).
+function takePlace(v, tok) {
+  clearTimeout(B.placeTimer);
+  B.place = v.top > 0 ? { top: v.top, until: performance.now() + 8000, held: false } : null;
+  if (!B.place) return;
+  B.placeTimer = setTimeout(function look() {
+    var p = B.place, el = ui.bBody, room = el.scrollHeight - el.clientHeight, now = performance.now();
+    if (!p || tok !== B.token) return;
+    if (now > p.until) {
+      if (!p.held && el.clientHeight) el.scrollTop = Math.min(p.top, room);       // (the list got shorter)
+      B.place = null;
+      notePlace();
+      return;
+    }
+    if (el.clientHeight && room >= p.top - 1) {
+      if (Math.abs(el.scrollTop - p.top) > 1) el.scrollTop = p.top;
+      if (!p.held) { p.held = true; p.until = now + 700; }
+    }
+    B.placeTimer = setTimeout(look, 40);
+  }, 0);
 }
 function goBack() {
   var v = B.hist.pop();
@@ -5736,6 +6481,9 @@ function clearBody(kind) {
   closeMenu();
   if (B.vlist) { B.vlist.destroy(); B.vlist = null; }
   B.items = null; B.play = null; B.shuffle = null; B.sel = -1; B.secs = {}; B.tiles = null; B.grid = null;
+  B.results = false; B.arranged = false; B.redraw = null;
+  if (B.artRow) { B.artRow.disconnect(); B.artRow = null; }
+  ui.bBody.removeAttribute('data-stale');
   ui.browser.setAttribute('data-kind', kind);
   ui.bBody.className = 'mpb-body';
   ui.bBody.replaceChildren();
@@ -5763,6 +6511,7 @@ function setHead(o) {
   if (hero) ui.bHead.style.setProperty('--mpb-glow', 'url("' + url.replace(/["\\\s]/g, '') + '")');
   else ui.bHead.style.removeProperty('--mpb-glow');
   syncHero();
+  heroFit();
   ui.bPlay.disabled = ui.bShuffle.disabled = !o.canPlay;
   ui.bActions.style.display = o.hideActions ? 'none' : '';
   syncAddKey();
@@ -5778,6 +6527,37 @@ function syncHero() {
   if (on) b.setAttribute('data-hero', '1');
   else { b.removeAttribute('data-hero'); b.removeAttribute('data-fold'); }
   heroDist.v = null;
+}
+// The name in the big header: as large as the look sets it (--mpb-hero-t), and
+// a long one smaller, over two or three lines, until all of it can be read
+// (at the big size "Dune: Part Two (Original Motion Picture Soundtrack)" was
+// "Dune:..."). Measured on a copy beside it, bProbe: the name itself gets
+// smaller while the header folds.
+var HERO_T_MIN = 16;
+function heroFit() {
+  var head = ui.bHead, b = ui.browser, p = ui.bProbe;
+  if (!head || !p) return;
+  head.style.removeProperty('--mpb-hero-t');
+  head.style.removeProperty('--mpb-lines');
+  if (b.getAttribute('data-hero') !== '1' || !head.clientWidth) return;
+  var cs = getComputedStyle(head), ts = getComputedStyle(ui.bTitle), now = parseFloat(ts.fontSize) || 20;
+  var px = function (name) { return parseFloat(cs.getPropertyValue(name)) || 0; };
+  var cover = px('--mpb-hero'), size = px('--mpb-hero-t') || now, lines;
+  var lh = (parseFloat(ts.lineHeight) || now * 1.15) / now, ls = (parseFloat(ts.letterSpacing) || 0) / now;
+  // beside the cover, over the line of details and the keys (the sizes of "the header, open" in player.css)
+  var room = cover - 70;
+  p.textContent = ui.bTitle.textContent;
+  p.style.width = Math.max(60, head.clientWidth - 54 - px('--mpb-bw') - cover) + 'px';
+  p.style.lineHeight = lh;
+  for (;; size = Math.max(HERO_T_MIN, size * .93)) {
+    lines = Math.max(1, Math.min(3, Math.floor(room / (size * lh))));
+    p.style.fontSize = size + 'px';
+    p.style.letterSpacing = (ls * size) + 'px';
+    if (size <= HERO_T_MIN || p.offsetHeight <= lines * size * lh + 2) break;
+  }
+  p.textContent = '';
+  head.style.setProperty('--mpb-hero-t', size.toFixed(1) + 'px');
+  head.style.setProperty('--mpb-lines', lines);
 }
 
 // The big header folds in step with the scroll (player.css, "the fold");
@@ -5808,6 +6588,22 @@ function showMsg(big, small, key) {
   ui.bBody.appendChild(box);
 }
 
+// A list that could not be had - not to be mistaken for an empty one. The key
+// asks for it again, and so does the computer coming back online.
+function showFail(e) {
+  dlog('could not load ' + (B.view ? B.view.kind : '') + ': ' + errText(e));
+  showMsg('COULD NOT LOAD', navigator.onLine ? 'Apple Music did not answer as it should: ' + errText(e) : 'There is no internet connection.',
+    h('button', { class: 'mp-key mpc-lib', 'data-act': 'again', type: 'button' }, h('span', { text: 'TRY AGAIN' }), jp('再試行')));
+  B.failed = B.token;
+}
+// "Not found": how Apple answers when it is asked for the songs of a library
+// playlist that has none.
+function notFound(e) {
+  var d = (e && e.data) || {};
+  return !!e && (e.status === 404 || d.status === 404 || (d.errors && d.errors[0] && String(d.errors[0].status) === '404') ||
+                 /not[ _]?found|no related resources|\b404\b/i.test(errText(e)));
+}
+
 function sumDur(items) {
   var t = 0;
   for (var i = 0; i < items.length; i++) if (items[i]) t += items[i].d || 0;
@@ -5823,7 +6619,7 @@ function makeTrackRow() {
     // keys that show while the pointer is on the row (or the row is selected)
     h('span', { class: 'x' },
       h('button', { class: 'mpr-key', type: 'button', 'data-row': 'add', title: 'Add to your library', 'aria-label': 'Add to your library' }, svg(I.plus)),
-      h('button', { class: 'mpr-key', type: 'button', 'data-row': 'menu', title: 'More: play next, add to a playlist ... (or right-click the row)', 'aria-label': 'More' }, svg(I.more))));
+      h('button', { class: 'mpr-key', type: 'button', 'data-row': 'menu', title: 'More: play next, its artist, its album, add, remove ... (or right-click the row)', 'aria-label': 'More' }, svg(I.more))));
 }
 // the song a row stands for, and what double-clicking it would do
 function rowSong(row) {
@@ -5874,8 +6670,143 @@ function bindTrackRow(el, i) {
   fillTrackRow(el, B.items && B.items[i], i, B.numbered, i === B.sel, !!(B.vlist && B.vlist.fast));
 }
 
+// ---- sorting and filtering the lists ----
+// A click on a column's name puts the list in its order: up, down, and with
+// a third click the list's own order again. The magnifier beside them (or
+// Ctrl/Cmd+F) opens a line that leaves only what has every word typed into it.
+// The order is remembered for each list (mp.sort), the words with the page
+// (view.find), so Back returns to them. PLAY and SHUFFLE, and a song picked,
+// play the list as it is shown.
+var LISTS = /^(songs|playlist|album|albums|artists)$/;       // the pages that have it
+var SORTS = store.get('sort', null) || {};
+var TXT = new WeakMap();      // what a song (album, artist) is found and sorted by; never kept on the song itself
+var COLL = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+var NOT_WORD = /[^\p{L}\p{N}\s]+/gu;
+// Accents, capitals, wide and narrow letters, hiragana and katakana: all the
+// same to the one who is looking for something.
+function foldText(t) {
+  return String(t || '').normalize('NFKD').replace(/[\u0300-\u036f'\u2018\u2019`]/g, '').normalize('NFC').toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, function (k) { return String.fromCharCode(k.charCodeAt(0) - 96); });
+}
+function bareName(t) { return String(t || '').trim().replace(/^["'\u2018\u201c(\[]+/, '').replace(/^(the|an?)\s+(?=\S)/i, ''); }    // "The Weeknd" is under W
+function textOf(x) {
+  var t = TXT.get(x), all;
+  if (!t) {
+    all = foldText(x.n + '\n' + (x.a || '') + '\n' + (x.al || ''));
+    TXT.set(x, t = { all: all + '\n' + all.replace(NOT_WORD, ''), n: bareName(x.n), a: bareName(x.a), al: bareName(x.al) });
+  }
+  return t;
+}
+function findWords(v) { return v && v.find ? foldText(v.find).split(/\s+/).filter(Boolean) : []; }
+function hasWords(x, words) {
+  var all = textOf(x).all;
+  return words.every(function (w) {
+    var bare = w.replace(NOT_WORD, '');            // (acdc finds AC/DC, and ac/dc ACDC)
+    return all.indexOf(w) >= 0 || (!!bare && all.indexOf(bare) >= 0);
+  });
+}
+function listKey(v) { return v && LISTS.test(v.kind) ? viewKey(v) : ''; }
+function sortOf(v) { return SORTS[listKey(v)] || ''; }      // 'a': by artist; '-a': the other way round
+// what decides between two that are the same: an artist's songs go album by album, an album's in its own order
+var SORT_THEN = { n: ['a', 'al'], a: ['al', 'art', 'tn', 'n'], al: ['art', 'tn', 'n'], d: ['n'] };
+function sortCmp(x, y, by) {
+  if (by === 'd' || by === 'tn') return (x[by] || 0) - (y[by] || 0);
+  if (by === 'art') return x.art === y.art ? 0 : x.art < y.art ? -1 : 1;      // (one album, one cover: two called "Greatest Hits" are kept apart)
+  var p = textOf(x)[by], q = textOf(y)[by];
+  return !p !== !q ? (p ? -1 : 1) : COLL.compare(p, q);                       // (those without one: at the end)
+}
+// A list as it is to be shown: what the filter leaves of it, in the order
+// asked for. null: all of it, as it is.
+function arrange(list) {
+  var v = B.view, by = sortOf(v), words = findWords(v), up = by.charAt(0) !== '-', key = by.replace('-', ''), then = SORT_THEN[key], out;
+  if (!then && !words.length) return null;
+  out = list.filter(function (x) { return !!x && (!words.length || hasWords(x, words)); });
+  if (then) out.sort(function (x, y) {
+    var d = up ? sortCmp(x, y, key) : sortCmp(y, x, key), i;
+    for (i = 0; !d && i < then.length; i++) d = sortCmp(x, y, then[i]);
+    return d;
+  });
+  return out;
+}
+// after each drawing of such a list. shown: what arrange said
+function listDrawn(total, shown, redraw) {
+  var v = B.view, none = !!shown && !shown.length && findWords(v).length > 0;
+  B.redraw = redraw;
+  ui.bFindN.textContent = v.find ? (shown ? shown.length : total) + ' / ' + total : '';
+  if (none) { ui.bNoneWhat.textContent = v.find; ui.bBody.appendChild(ui.bNone); } else ui.bNone.remove();
+}
+function relist() {
+  clearTimeout(B.findTimer);
+  if (!B.redraw) return;
+  B.redraw();
+  B.place = null;
+  // from the top (a big header that is folded stays folded: nothing jumps under the pointer)
+  ui.bBody.scrollTop = ui.browser.getAttribute('data-hero') === '1' ? Math.min(ui.bBody.scrollTop, heroDist()) : 0;
+  notePlace();
+}
+// the column names and the filter's line, for the page on screen
+function syncCols() {
+  var v = B.view, key = listKey(v), by = key ? sortOf(v) : '', open = !!key && typeof v.find === 'string';
+  ui.browser.setAttribute('data-list', key ? v.kind : '');
+  ui.browser.setAttribute('data-find', open ? '1' : '0');
+  ui.bFindKey.setAttribute('aria-pressed', open ? 'true' : 'false');
+  ui.bColName.textContent = v.kind === 'artists' ? 'NAME' : 'TITLE';
+  if (ui.bFind.value !== (open ? v.find : '')) ui.bFind.value = open ? v.find : '';
+  if (!open || !v.find) ui.bFindN.textContent = '';
+  ui.bCols.querySelectorAll('[data-sort]').forEach(function (b) {
+    var k = b.getAttribute('data-sort'), dir = by === k ? '1' : by === '-' + k ? '-1' : null;
+    if (dir) b.setAttribute('data-dir', dir); else b.removeAttribute('data-dir');
+    b.title = dir === '1' ? 'In this order: press to turn it round' : dir === '-1' ? 'In this order, turned round: press for the list\'s own order' : 'Sort the list by this';
+  });
+}
+function setSort(k) {
+  var v = B.view, key = listKey(v), by = sortOf(v), keys;
+  if (!key) return;
+  delete SORTS[key];                                          // (the one used last comes last)
+  if (by !== '-' + k) SORTS[key] = by === k ? '-' + k : k;
+  keys = Object.keys(SORTS);
+  if (keys.length > 100) delete SORTS[keys[0]];
+  store.set('sort', SORTS);
+  syncCols();
+  relist();
+}
+// Is there a list on screen that can be filtered?
+function canFind() { return S.mode === 'full' && !S.vizBig && !!listKey(B.view) && !!B.redraw && ui.bCols.offsetHeight > 0; }
+function openFind() {
+  var v = B.view;
+  if (typeof v.find !== 'string') { v.find = ''; syncCols(); heroDist.v = null; if (B.vlist) B.vlist.update(false); }
+  ui.bFind.focus();
+  ui.bFind.select();
+}
+function closeFind() {
+  var v = B.view, had = !!v.find, was = B.items && B.items[B.sel], inIt = document.activeElement === ui.bFind;
+  if (typeof v.find !== 'string') return;
+  delete v.find;
+  syncCols();
+  heroDist.v = null;
+  if (had) relist(); else if (B.vlist) B.vlist.update(false);
+  if (had && was && B.vlist && B.sel >= 0) B.vlist.reveal(B.sel);       // (the song found and chosen stays in sight)
+  if (inIt) ui.bBody.focus({ preventScroll: true });
+}
+function onFindInput() {
+  B.view.find = ui.bFind.value;
+  clearTimeout(B.findTimer);
+  B.findTimer = setTimeout(relist, 60);
+}
+// Enter or the down arrow in the filter: on to what it found
+function findDown() {
+  var tile;
+  relist();
+  if (B.vlist) {
+    if (!B.vlist.count) return;
+    ui.bBody.focus({ preventScroll: true });
+    selectRow(B.sel >= 0 ? B.sel : 0);
+  } else if ((tile = ui.bBody.querySelector('.mpg-tile'))) tile.focus();
+}
+
 // o: {items, total, numbered, play(i), shuffle()}
 function showTable(o) {
+  var was = B.items && B.items[B.sel], shown;
   // a list is reused only for the same view (a refresh), never for another
   // one, which would inherit its selection and scroll position
   if (!B.vlist || ui.browser.getAttribute('data-kind') !== 'table' || B.tableKey !== viewKey(B.view)) {
@@ -5883,13 +6814,19 @@ function showTable(o) {
     B.vlist = new VList(ui.bBody, makeTrackRow, bindTrackRow);
     B.tableKey = viewKey(B.view);
   }
-  B.items = o.items;
+  shown = arrange(o.items);
+  B.items = shown || o.items;
   B.numbered = !!o.numbered;
-  B.play = o.play;
-  B.shuffle = o.shuffle;
+  B.play = !shown ? o.play : function (i) { var s = shown[i]; if (s) startSongs(songIdsFrom(i, shown), undefined, { id: s.id, cid: s.cid }); };
+  B.shuffle = !shown ? o.shuffle : function () { if (shown.length) startSongs(randomIds(shown, shown.length), true); };
+  // (the song that was chosen still is, wherever it is now)
+  if (was && (shown || B.arranged)) B.sel = B.items.findIndex(function (s) { return !!s && s.id === was.id; });
+  B.arranged = !!shown;
+  if (shown && !shown.length) ui.bPlay.disabled = ui.bShuffle.disabled = true;
   // an album's own page has no use for the album column
   ui.browser.setAttribute('data-numbered', o.numbered ? '1' : '0');
-  B.vlist.setCount(o.total);
+  B.vlist.setCount(shown ? shown.length : o.total);
+  listDrawn(o.total, shown, o.redraw);
 }
 
 function markBrowserCurrent() {
@@ -5972,6 +6909,8 @@ function startQueue(opts, shuffle, want) {
   // several are waiting, only the newest is carried out.
   var tok = ++S.startTok;
   S.recIds = {};                           // a new queue: no recommended songs in it yet
+  QV.undo = null;                          // nor anything to bring back
+  S.more = null;                           // and nothing to follow it
   rcWant();
   function done() { if (tok === S.startTok) S.startDone = tok; }
   S.starting = S.starting.then(function () {
@@ -5980,6 +6919,41 @@ function startQueue(opts, shuffle, want) {
 }
 // Is a start waiting or under way?
 function starting() { return S.startDone !== S.startTok; }
+
+// A long list goes to the player in pieces. It gets the first QUEUE_CHUNK
+// songs, and the next QUEUE_MORE of them whenever it comes near the end of
+// what it has: PLAY and SHUFFLE in Songs go through the whole library.
+function startSongs(ids, shuffle, want) {
+  var given = ids.slice(0, QUEUE_CHUNK);
+  startQueue({ songs: given }, shuffle, want);
+  keepMore(given, ids.slice(QUEUE_CHUNK));
+}
+function keepMore(given, rest) {
+  S.more = rest.length ? { tok: S.startTok, ids: rest, tail: given.slice(-20), given: given.length, busy: false, fails: 0 } : null;
+}
+function queueMore() {
+  var m = S.music, q = S.more, items, seen = {}, ours = false, i, ids;
+  if (!m || !q || q.busy || starting() || q.tok !== S.startTok || typeof m.playLater !== 'function') return;
+  items = queueItems();
+  if (!items.length || items.length - 1 - queuePos() > QUEUE_LOW) return;
+  // (something else was started meanwhile, on Apple's own page say: that is left as it is)
+  q.tail.forEach(function (id) { seen[id] = 1; });
+  for (i = items.length - 1; i >= 0 && !ours; i--) ours = !!seen[rcItemId(items[i])];
+  if (!ours || items.length < q.given / 2) { dlog('queue: another one is playing, nothing more to add to it'); S.more = null; return; }
+  ids = q.ids.slice(0, QUEUE_MORE);
+  q.busy = true;                            // (onQueue: these are not something new that was picked)
+  Promise.resolve().then(function () { return m.playLater({ songs: ids }); }).then(function () {
+    q.ids = q.ids.slice(ids.length);
+    q.tail = ids.slice(-20);
+    q.given += ids.length;
+    q.fails = 0;
+    dlog('queue: ' + ids.length + ' more songs, ' + q.ids.length + ' to follow');
+    if (!q.ids.length && S.more === q) S.more = null;
+  }, function (e) {
+    dlog('queue: could not add more songs: ' + errText(e));
+    if (++q.fails > 5 && S.more === q) S.more = null;              // (tried again with each new song until then)
+  }).then(function () { setTimeout(function () { q.busy = false; }, 500); });
+}
 
 function reallyPlaying() {
   var s = stateName();
@@ -6120,24 +7094,29 @@ function jumpTo(i, id) {
     call('changeToMediaAtIndex', at);
   });
 }
+// (a song of a library playlist that is not in the library itself is called
+// a.<catalogue id> there: only the playlist is known by such names)
+function playId(s) { return /^a\./.test(s.id) ? s.cid || String(s.id).slice(2) : s.id; }
 function idsFrom(items, start, max) {
   var ids = [];
-  for (var i = start; i < items.length && ids.length < max; i++) if (items[i]) ids.push(items[i].id);
+  for (var i = start; i < items.length && ids.length < max; i++) if (items[i]) ids.push(playId(items[i]));
   return ids;
 }
 function randomIds(items, max) {
   var pool = [], i, j, t;
-  for (i = 0; i < items.length; i++) if (items[i]) pool.push(items[i].id);
+  for (i = 0; i < items.length; i++) if (items[i]) pool.push(playId(items[i]));
   for (i = pool.length - 1; i > 0; i--) { j = Math.floor(Math.random() * (i + 1)); t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
   return pool.slice(0, max);
 }
-// What to hand the player when song i is picked in the Songs list: normally it
-// and the ones listed after it; with shuffle on, it and then songs from all
-// over the library.
-function songIdsFrom(i) {
-  var first = DB.songs[i];
-  if (!first || !shuffleOn()) return idsFrom(DB.songs, i, QUEUE_CHUNK);
-  return [first.id].concat(randomIds(DB.songs, QUEUE_CHUNK).filter(function (id) { return id !== first.id; }).slice(0, QUEUE_CHUNK - 1));
+// What to play when song i is picked in a list (the Songs page's, or one that
+// was sorted or filtered): normally it and all the ones listed after it; with
+// shuffle on, it and then the rest of the list in any order. (startSongs
+// hands these over in pieces.)
+function songIdsFrom(i, list) {
+  var first = list[i], id;
+  if (!first || !shuffleOn()) return idsFrom(list, i, list.length);
+  id = playId(first);
+  return [id].concat(randomIds(list, list.length).filter(function (x) { return x !== id; }));
 }
 
 // ============================================================================
@@ -6153,7 +7132,8 @@ function storefront() { try { return (S.music && S.music.storefrontId) || 'us'; 
 function pause(ms) { return new Promise(function (go) { setTimeout(go, ms); }); }
 function isLibrarySong(s) { return /^i\./.test(String(s && s.id)); }
 // A song's id in Apple Music's catalogue ('' for something only this library has, e.g. an upload).
-function catalogIdOf(s) { return !s ? '' : isLibrarySong(s) ? String(s.cid || '') : String(s.id); }
+// (a.<id>: how a library playlist calls a song that is not in the library itself)
+function catalogIdOf(s) { return !s ? '' : isLibrarySong(s) ? String(s.cid || '') : String(s.id).replace(/^a\./, ''); }
 function songFromItem(it) {           // a song as the lists know it, from one of the player's queue items
   var info = itemInfo(it);
   return { id: info.id, cid: info.cid, n: info.title, a: info.artist, al: info.album, d: Math.round(info.dur), art: info.art, tn: 0 };
@@ -6237,7 +7217,7 @@ function addToPlaylist(pl, s) {
       dup.already = true;
       throw dup;
     }
-    var item = isLibrarySong(s) ? { id: s.id, type: 'library-songs' } : { id: String(s.id), type: 'songs' };
+    var item = isLibrarySong(s) ? { id: s.id, type: 'library-songs' } : { id: catalogIdOf(s), type: 'songs' };
     return apiWrite('POST', '/v1/me/library/playlists/' + pl.id + '/tracks', { representation: 'resources' }, { data: [item] });
   }).then(function () {
     // watch for it to arrive
@@ -6254,7 +7234,7 @@ function addToPlaylist(pl, s) {
 
 // Make a new playlist holding this one song. Resolves with the playlist.
 function newPlaylist(name, s) {
-  var item = isLibrarySong(s) ? { id: s.id, type: 'library-songs' } : { id: String(s.id), type: 'songs' };
+  var item = isLibrarySong(s) ? { id: s.id, type: 'library-songs' } : { id: catalogIdOf(s), type: 'songs' };
   return apiWrite('POST', '/v1/me/library/playlists', {}, { attributes: { name: name }, relationships: { tracks: { data: [item] } } })
     .then(function (d) {
       var made = d && d.data && d.data[0];
@@ -6293,7 +7273,7 @@ function doAddToLibrary(s) {
   addToLibrary('songs', catalogIdOf(s)).then(function (libId) {
     s.adding = false;
     s.lib = true;
-    if (typeof libId === 'string') s.libId = libId;
+    if (typeof libId === 'string') { s.libId = libId; setGone('songs', libId, false); }
     dlog('library add ' + (libId ? 'confirmed' : 'sent, not confirmed'));
     notice(libId ? 'ADDED TO YOUR LIBRARY: ' + s.n + '   (it shows up on your other devices too)'
                  : 'SENT TO YOUR LIBRARY: ' + s.n + '   (Apple has not shown it in the library yet)', true);
@@ -6312,6 +7292,7 @@ function doAddToPlaylist(s, pl) {
   if (!authorized()) { notice('SIGN IN TO CHANGE YOUR PLAYLISTS'); return; }
   notice('ADDING TO ' + pl.n + ': ' + s.n, true);
   dlog('playlist add');
+  setGone('playlist:' + pl.id, s.id, false);
   addToPlaylist(pl, s).then(function (seen) {
     dlog('playlist add ' + (seen ? 'confirmed' : 'sent, not confirmed'));
     notice(seen ? 'ADDED TO ' + pl.n + ': ' + s.n : 'SENT TO ' + pl.n + ': ' + s.n + '   (Apple has not shown it in the playlist yet)', true);
@@ -6378,6 +7359,105 @@ function syncAddKey() {
   ui.bAdd.setAttribute('data-done', v.lib ? '1' : '0');
 }
 
+// Who made a song, and the album it is on: Apple Music's pages of them, or
+// the library's own for something Apple Music does not have.
+// {artists: [{id, n, art}], album: {id, n, a, art} or null}
+var LINKS = {};
+function songLinks(s) {
+  var cid = catalogIdOf(s), key = cid || s.id, path;
+  if (LINKS[key]) return Promise.resolve(LINKS[key]);
+  path = cid ? '/v1/catalog/' + storefront() + '/songs/' + cid : '/v1/me/library/songs/' + s.id;
+  return api(path, { include: 'artists,albums' }).then(function (d) {
+    var x = (d.data && d.data[0]) || {}, rel = x.relationships || {}, al = rel.albums && rel.albums.data && rel.albums.data[0], a;
+    if (!d.data) throw new Error('it is not in Apple Music any more');
+    if (al && !al.attributes) al = null;
+    a = (al && al.attributes) || {};
+    return (LINKS[key] = {
+      artists: ((rel.artists && rel.artists.data) || []).filter(function (r) { return r.attributes && r.attributes.name; }).map(function (r) {
+        return { id: r.id, n: r.attributes.name, art: (r.attributes.artwork && r.attributes.artwork.url) || '' };
+      }),
+      album: al ? { id: al.id, n: a.name || s.al || 'Album', a: a.artistName || '', art: (a.artwork && a.artwork.url) || s.art || '' } : null
+    });
+  });
+}
+// GO TO ARTIST, GO TO ALBUM (from the compact player: on the full one). A
+// song by several asks which of them, in the menu itself.
+function goLink(s, what) {
+  songLinks(s).then(function (l) {
+    if (MENU.song !== s) return;                         // (closed meanwhile)
+    if (what === 'artist' && l.artists.length > 1) { MENU.who = l.artists; menuPage('who'); placeMenu(); menuFocus(false, '[data-m="who"]'); return; }
+    var a = l.artists[0], al = l.album;
+    if (what === 'artist' ? !a : !al) throw new Error('Apple Music does not say');
+    closeMenu();
+    openPage(what === 'artist' ? { kind: 'artist', id: a.id, name: a.n, art: a.art } : { kind: 'album', id: al.id, name: al.n, artist: al.a, art: al.art });
+  }).catch(function (e) {
+    if (MENU.song === s) closeMenu();
+    notice('COULD NOT FIND ITS ' + what.toUpperCase() + ': ' + errText(e));
+  });
+}
+function openPage(v) {
+  if (S.vizBig) setVizBig(false);
+  if (S.mode !== 'full') setMode('full');
+  if (ui.search) ui.search.value = '';
+  go(v);
+}
+
+// Take a song out of a playlist (of the listener's own), or out of the
+// library: the requests Apple's own page makes for the same.
+function removeFromPlaylist(pl, s) {
+  var q = { mode: 'all' };                               // (all: also where it is in there twice)
+  q['ids[library-songs]'] = s.id;
+  return apiWrite('DELETE', '/v1/me/library/playlists/' + pl.id + '/tracks', q);
+}
+function removeFromLibrary(s) {
+  var id = isLibrarySong(s) ? s.id : s.libId, cid = catalogIdOf(s);
+  return (id ? Promise.resolve(id) : inLibrary('songs', [cid]).then(function (map) { return map[cid]; })).then(function (id) {
+    if (typeof id !== 'string') throw new Error('it is not in your library');
+    return apiWrite('DELETE', '/v1/me/library/songs/' + id).then(function () { return id; });
+  });
+}
+function withoutSong(list, id) { return list.filter(function (t) { return !t || t.id !== id; }); }
+// the page on screen drawn again, where it was scrolled to
+function redrawPage() {
+  if (S.mode !== 'full') return;
+  notePlace();
+  renderView();
+}
+function doRemoveFromPlaylist(s, pl) {
+  var key = 'playlist:' + pl.id;
+  notice('TAKING IT OUT OF ' + pl.n + ': ' + s.n, true);
+  dlog('playlist remove');
+  removeFromPlaylist(pl, s).then(function () {
+    setGone(key, s.id, true);
+    if (DB.tracks[key]) DB.tracks[key] = withoutSong(DB.tracks[key], s.id);
+    notice('TAKEN OUT OF ' + pl.n + ': ' + s.n, true);
+    if (viewKey(B.view) === key) redrawPage();
+  }, function (e) {
+    dlog('playlist remove failed: ' + errText(e));
+    notice('COULD NOT TAKE IT OUT OF ' + pl.n + ': ' + errText(e));
+  });
+}
+function doRemoveFromLibrary(s) {
+  if (s.adding) return;
+  notice('TAKING IT OUT OF YOUR LIBRARY: ' + s.n, true);
+  dlog('library remove');
+  removeFromLibrary(s).then(function (id) {
+    var k;
+    setGone('songs', id, true);
+    if (!isLibrarySong(s)) { s.lib = false; s.libId = ''; }
+    DB.songs = withoutSong(DB.songs, id);
+    if (DB.songsTotal > 0 && DB.songsState !== 'loading') { DB.songsTotal = DB.songs.length; saveSongs(); }
+    for (k in DB.tracks) if (k.indexOf('album:l.') === 0) { setGone(k, id, true); DB.tracks[k] = withoutSong(DB.tracks[k], id); }
+    notice('TAKEN OUT OF YOUR LIBRARY: ' + s.n, true);
+    if (B.view && (B.view.kind === 'songs' || (B.view.kind === 'album' && isLibId('album', B.view.id)))) redrawPage();
+    else syncRowFlags();
+    libraryChanged();
+  }, function (e) {
+    dlog('library remove failed: ' + errText(e));
+    notice('COULD NOT TAKE IT OUT OF YOUR LIBRARY: ' + errText(e));
+  });
+}
+
 // Play a song after the current one, or at the end of the queue.
 function queueSong(s, next) {
   var m = S.music;
@@ -6426,17 +7506,39 @@ function menuKey(what, icon, en, ja, off, arg) {
 function menuPage(page) {
   var s = MENU.song, o = MENU.opts || {}, box = ui.menu, signedIn = authorized();
   if (!s || !box) return;
+  var had = MENU.page === page && box.contains(box.ownerDocument.activeElement) ? box.ownerDocument.activeElement : null,
+    typed = had && page === 'pl' && ui.menuName ? ui.menuName.value : '', hadM = had && had.getAttribute('data-m'), hadArg = had && had.getAttribute('data-arg');
   MENU.page = page;
   var kids = [h('div', { class: 'mpm-head' }, h('span', { class: 'mpm-title', text: s.n }), h('span', { class: 'mpm-sub', text: s.a || '' }))];
   if (page === 'main') {
     var have = isLibrarySong(s) || s.lib === true;
     if (o.play) kids.push(menuKey('play', I.play, 'Play', '再生'));
     kids.push(menuKey('next', I.next, 'Play next', '次に再生'));
-    kids.push(menuKey('later', I.list, 'Add to queue', 'キューに追加'));
+    if (o.q) kids.push(menuKey('unq', I.close, 'Remove from the queue', '削除'));
+    else kids.push(menuKey('later', I.list, 'Add to queue', 'キューに追加'));
+    kids.push(h('div', { class: 'mpm-sep' }));
+    kids.push(menuKey('artist', I.person, MENU.wait === 'artist' ? 'Looking it up...' : 'Go to artist', 'アーティスト', !!MENU.wait || !(s.a || catalogIdOf(s))));
+    kids.push(menuKey('album', I.disc, MENU.wait === 'album' ? 'Looking it up...' : 'Go to album', 'アルバム', !!MENU.wait || !(s.al || catalogIdOf(s))));
     kids.push(h('div', { class: 'mpm-sep' }));
     if (have) kids.push(menuKey('', I.check, 'In your library', 'ライブラリにあります', true));
     else kids.push(menuKey('lib', I.plus, signedIn ? (s.adding ? 'Adding to library' : 'Add to library') : 'Sign in to add to library', 'ライブラリに追加', !signedIn || !!s.adding || !catalogIdOf(s)));
     kids.push(menuKey('pl', I.go, 'Add to a playlist', 'プレイリストに追加', !signedIn));
+    if (signedIn && (o.pl || have)) {
+      kids.push(h('div', { class: 'mpm-sep' }));
+      if (o.pl) kids.push(menuKey('unpl', I.trash, 'Remove from this playlist', '削除'));
+      if (have) kids.push(menuKey('unlib', I.trash, 'Remove from your library', '削除'));
+    }
+  } else if (page === 'who') {
+    kids.push(menuKey('back', I.back, 'Go to artist', 'アーティスト'));
+    kids.push(h('div', { class: 'mpm-sep' }));
+    (MENU.who || []).forEach(function (a, i) { kids.push(menuKey('who', I.person, a.n, null, false, String(i))); });
+  } else if (page === 'unpl' || page === 'unlib') {      // are you sure?
+    var twice = page === 'unpl' && (DB.tracks['playlist:' + o.pl.id] || []).filter(function (t) { return t && t.id === s.id; }).length;
+    kids.push(h('div', { class: 'mpm-note mpm-ask', text: page === 'unpl'
+      ? 'Take it out of the playlist "' + o.pl.n + '"?' + (twice > 1 ? ' It is in there ' + twice + ' times: all of them go.' : '') + ' It stays in your library.'
+      : 'Take it out of your library, on all your devices?' }));
+    kids.push(menuKey('back', I.back, 'No, keep it', 'やめる'));
+    kids.push(menuKey('sure', I.trash, 'Yes, remove it', '削除する', false, page));
   } else {
     var mine = orderedPlaylists().filter(function (p) { return p.ed === true; });
     kids.push(menuKey('back', I.back, 'Add to a playlist', 'プレイリストに追加'));
@@ -6449,6 +7551,10 @@ function menuPage(page) {
     kids.push(list);
   }
   box.replaceChildren.apply(box, kids);
+  if (typed) ui.menuName.value = typed;
+  if (!had) return;
+  if (hadM === null) { if (ui.menuName) ui.menuName.focus(); return; }
+  keysIn(box, '.mpm-item').forEach(function (k) { if (k.getAttribute('data-m') === hadM && k.getAttribute('data-arg') === hadArg) k.focus(); });
 }
 
 function placeMenu(x, y) {
@@ -6466,13 +7572,15 @@ function openSongMenu(s, x, y, opts) {
   if (!s || !ui.menu || !s.id) return;
   MENU.song = s;
   MENU.opts = opts || {};
+  MENU.wait = '';
   menuPage('main');
   ui.menu.setAttribute('data-open', '1');
   placeMenu(x, y);
+  menuFocus(true);
   // Apple's song, not known yet whether it is in the library: find out
   if (!isLibrarySong(s) && typeof s.lib !== 'boolean' && authorized()) {
-    inLibrary('songs', [String(s.id)]).then(function (map) {
-      if (typeof s.lib !== 'boolean') s.lib = !!map[s.id];
+    inLibrary('songs', [catalogIdOf(s)]).then(function (map) {
+      if (typeof s.lib !== 'boolean') s.lib = !!map[catalogIdOf(s)];
       if (MENU.song === s && MENU.page === 'main') { menuPage('main'); placeMenu(); }
     }, function () {});
   }
@@ -6483,17 +7591,98 @@ function openSongMenu(s, x, y, opts) {
 function closeMenu() {
   if (!ui.menu || !MENU.song) return;
   MENU.song = null;
+  if (MENU.from && MENU.from.isConnected && ui.menu.contains(ui.menu.ownerDocument.activeElement)) MENU.from.focus();
+  MENU.from = null;
   ui.menu.setAttribute('data-open', '0');
 }
 function menuOpen() { return !!MENU.song; }
+
+// ---- menus from the keyboard ----
+// Move the focus among these keys to the next one in the arrow's direction, by
+// where they are on the screen (a list, or a grid as the effects are).
+function stepFocus(items, key, doc) {
+  var at = items.indexOf(doc.activeElement), a, r, i, dx, dy, far, best = -1, least = 1e9;
+  if (!items.length) return;
+  if (key === 'Home' || (at < 0 && key !== 'End' && key !== 'ArrowUp')) best = 0;
+  else if (key === 'End' || at < 0) best = items.length - 1;
+  else {
+    a = items[at].getBoundingClientRect();
+    for (i = 0; i < items.length; i++) {
+      if (i === at) continue;
+      r = items[i].getBoundingClientRect();
+      dx = (r.left + r.right - a.left - a.right) / 2;
+      dy = (r.top + r.bottom - a.top - a.bottom) / 2;
+      if (key === 'ArrowDown') far = r.top >= a.bottom - 3 ? dy * 100 + Math.abs(dx) : -1;
+      else if (key === 'ArrowUp') far = r.bottom <= a.top + 3 ? -dy * 100 + Math.abs(dx) : -1;
+      else if (Math.abs(dy) > a.height / 2) far = -1;
+      else far = key === 'ArrowRight' ? dx : -dx;
+      if (far > 0 && far < least) { least = far; best = i; }
+    }
+    if (best < 0) best = key === 'ArrowDown' ? 0 : key === 'ArrowUp' ? items.length - 1 : at;       // (round again)
+  }
+  items[best].focus();
+}
+function keysIn(box, sel) {
+  return Array.prototype.filter.call(box.querySelectorAll(sel), function (x) { return !x.disabled && x.getClientRects().length > 0; });
+}
+// An arrow (Home, End) pressed while a menu is open belongs to the menu.
+function menuKeys(e) {
+  var vz = !menuOpen() && ui.vzMenu && !ui.vzMenu.hidden, box = vz ? ui.vzMenu : menuOpen() ? ui.menu : null, k = e.key, t = e.target;
+  if (!box || e.ctrlKey || e.altKey || e.metaKey || !/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(k)) return false;
+  if (t && t.tagName === 'INPUT' && /^(ArrowLeft|ArrowRight|Home|End)$/.test(k)) return false;
+  if (!vz && k === 'ArrowLeft') { if (MENU.page !== 'main') menuBack(); return true; }
+  if (!vz && k === 'ArrowRight') { if (t && /^(pl|artist|unpl|unlib)$/.test(t.getAttribute('data-m'))) t.click(); return true; }
+  stepFocus(keysIn(box, vz ? '.mpv-item' : '.mpm-item, .mpm-input'), k, box.ownerDocument);
+  return true;
+}
+// Opened with a key (not the mouse): the first line is ready to be picked,
+// and closing it gives the focus back to where it came from.
+function byKey() { return performance.now() - (S.keyAt || -1e9) < 350; }
+function menuFocus(first, sel) {
+  var doc = ui.menu.ownerDocument, k;
+  if (!byKey()) { if (first) MENU.from = null; return; }
+  if (first) MENU.from = doc.activeElement;
+  k = keysIn(ui.menu, sel || '.mpm-item');
+  if (!k.length) k = keysIn(ui.menu, '.mpm-item, .mpm-input');
+  if (k.length) k[0].focus();
+}
+// from a page of the menu back to the menu, at the line that led there
+function menuBack() {
+  var from = MENU.page === 'who' ? 'artist' : MENU.page;
+  MENU.wait = '';
+  menuPage('main');
+  placeMenu();
+  menuFocus(false, '[data-m="' + from + '"]');
+}
+// A name that is cut short is there in full when the pointer rests on it.
+function onTip(e) {
+  var el = e.target && e.target.closest && e.target.closest('.mpr .t, .mpr .a, .mpr .al, .mpg-tile .sb, .mpc-row .t, .mpb-title .tx, .mpb-meta, .cx-np-artist, .mpc-album, .mpm-title, .mpm-sub, .mpm-en, .mpc-pl-total');
+  if (!el) return;
+  if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 3) el.title = el.textContent;
+  else if (el.title) el.removeAttribute('title');
+}
 
 function onMenuClick(e) {
   var key = e.target.closest && e.target.closest('[data-m]');
   if (!key || key.disabled) return;
   var s = MENU.song, o = MENU.opts || {}, what = key.getAttribute('data-m'), arg = key.getAttribute('data-arg');
   if (!s) return;
-  if (what === 'pl') { menuPage('pl'); placeMenu(); return; }
-  if (what === 'back') { menuPage('main'); placeMenu(); return; }
+  if (what === 'pl') { menuPage('pl'); placeMenu(); menuFocus(false, '[data-m="topl"]'); return; }
+  if (what === 'back') { menuBack(); return; }
+  if (what === 'unpl' || what === 'unlib') { menuPage(what); placeMenu(); menuFocus(false, '[data-m="back"]'); return; }
+  if (what === 'artist' || what === 'album') {
+    MENU.wait = what;
+    // (known already, or here in a moment: then the words do not change first)
+    setTimeout(function () { if (MENU.song === s && MENU.wait && MENU.page === 'main') { menuPage('main'); placeMenu(); } }, 180);
+    goLink(s, what);
+    return;
+  }
+  if (what === 'who') {
+    var who = (MENU.who || [])[+arg];
+    closeMenu();
+    if (who) openPage({ kind: 'artist', id: who.id, name: who.n, art: who.art });
+    return;
+  }
   if (what === 'create') {
     var name = (ui.menuName ? ui.menuName.value : '').trim();
     if (!name) { if (ui.menuName) ui.menuName.focus(); return; }
@@ -6503,9 +7692,11 @@ function onMenuClick(e) {
   }
   closeMenu();
   if (what === 'play' && o.play) o.play();
-  else if (what === 'next') queueSong(s, true);
+  else if (what === 'next') { if (o.q) queueMove(o.q.i, o.q.id, queuePos() + 1); else queueSong(s, true); }      // (in the queue already: moved up)
+  else if (what === 'unq') queueRemove(o.q.i, o.q.id);
   else if (what === 'later') queueSong(s, false);
   else if (what === 'lib') doAddToLibrary(s);
+  else if (what === 'sure') { if (arg === 'unpl') { if (o.pl) doRemoveFromPlaylist(s, o.pl); } else doRemoveFromLibrary(s); }
   else if (what === 'topl') {
     var pl = null;
     (DB.playlists || []).forEach(function (p) { if (p.id === arg) pl = p; });
@@ -6521,24 +7712,30 @@ function viewRecent(tok) {
     if (tok !== B.token) return;             // (gone to another page meanwhile)
     setMeta(list.length + ' items');
     updateTiles(list);
-  }).catch(function (e) { if (tok === B.token && !DB.recent) showMsg('COULD NOT LOAD', errText(e)); });
+  }).catch(function (e) { if (tok === B.token && !DB.recent) showFail(e); });
 }
 
 function viewSongs(tok) {
   function draw() {
     if (tok !== B.token) return;
     var total = DB.songsTotal;
+    if (total < 0 && DB.songsErr) {
+      setHead({ title: 'Songs', jp: '曲', meta: '', hideActions: true });
+      showFail(DB.songsErr);
+      return;
+    }
     setHead({ title: 'Songs', jp: '曲', canPlay: total > 0,
-              meta: total < 0 ? 'loading...' : total + '曲' + (DB.songsState === 'loading' ? '  (refreshing)' : '') });
+              meta: total < 0 ? 'loading...' : total + '曲' + (DB.songsState === 'loading' ? '  (refreshing)' : DB.songsErr ? '  (could not be brought up to date)' : '') });
     if (total < 0) { showMsg('LOADING', '読込中'); return; }
     showTable({
       items: DB.songs, total: total,
-      play: function (i) { var s = DB.songs[i]; startQueue({ songs: songIdsFrom(i) }, undefined, s ? { id: s.id, cid: s.cid } : null); },
-      shuffle: function () { startQueue({ songs: randomIds(DB.songs, QUEUE_CHUNK) }, false); }
+      play: function (i) { var s = DB.songs[i]; startSongs(songIdsFrom(i, DB.songs), undefined, s ? { id: s.id, cid: s.cid } : null); },
+      shuffle: function () { startSongs(randomIds(DB.songs, DB.songs.length), true); },
+      redraw: draw
     });
   }
-  draw();
   if (DB.songsState === 'idle') loadSongs(draw);
+  draw();
 }
 
 function viewAlbums(tok) {
@@ -6548,12 +7745,14 @@ function viewAlbums(tok) {
     setHead({ title: 'Albums', jp: 'アルバム', meta: list.length + ' albums' + (done ? '' : '  (loading)'), hideActions: true });
     // the page starts at the top; what comes after (more pages, the fresh
     // copy) only brings those tiles up to date
-    if (first) { first = false; showTiles(list); } else updateTiles(list);
+    var shown = arrange(list);
+    if (first) { first = false; showTiles(shown || list); } else updateTiles(shown || list);
+    listDrawn(list.length, shown, function () { draw(list, done); });
   }
   if (DB.albums) draw(DB.albums, true); else { setHead({ title: 'Albums', jp: 'アルバム', meta: 'loading...', hideActions: true }); showMsg('LOADING', '読込中'); }
   loadAlbums(function (part) { draw(part, false); })
     .then(function (list) { draw(list, true); })
-    .catch(function (e) { if (tok === B.token && !DB.albums) showMsg('COULD NOT LOAD', errText(e)); });
+    .catch(function (e) { if (tok === B.token && !DB.albums) showFail(e); });
 }
 
 function makeArtistRow() {
@@ -6572,13 +7771,18 @@ function viewArtists(tok) {
         if (i === B.sel) el.setAttribute('data-sel', '1'); else el.removeAttribute('data-sel');
       });
     }
-    B.items = list;
-    B.vlist.setCount(list.length);
+    var was = B.items && B.items[B.sel], shown = arrange(list);
+    B.items = shown || list;
+    if (was && (shown || B.arranged)) B.sel = B.items.findIndex(function (a) { return a.id === was.id; });
+    B.arranged = !!shown;
+    B.play = function (i) { var a = B.items[i]; if (a) go({ kind: 'artist', id: a.id, name: a.n }); };       // (Enter)
+    B.vlist.setCount(B.items.length);
+    listDrawn(list.length, shown, function () { draw(list, done); });
   }
   if (DB.artists) draw(DB.artists, true); else { setHead({ title: 'Artists', jp: 'アーティスト', meta: 'loading...', hideActions: true }); showMsg('LOADING', '読込中'); }
   loadArtists(function (part) { draw(part, false); })
     .then(function (list) { draw(list, true); })
-    .catch(function (e) { if (tok === B.token && !DB.artists) showMsg('COULD NOT LOAD', errText(e)); });
+    .catch(function (e) { if (tok === B.token && !DB.artists) showFail(e); });
 }
 
 function viewArtist(v, tok) {
@@ -6591,8 +7795,13 @@ function viewArtist(v, tok) {
     DB.artistAlbums[v.id] = list;
     if (tok !== B.token) return;
     setMeta(list.length + ' albums');
-    if (list.length) showTiles(list); else showMsg('NO ALBUMS', 'Nothing by this artist is saved as an album.');
-  }).catch(function (e) { if (tok === B.token) showMsg('COULD NOT LOAD', errText(e)); });
+    if (list.length) showTiles(list); else none();
+  }).catch(function (e) {
+    if (tok !== B.token) return;
+    setMeta('');
+    if (notFound(e)) none(); else showFail(e);
+  });
+  function none() { showMsg('NO ALBUMS', 'Nothing by this artist is saved as an album.'); }
 }
 
 // An artist from Apple Music (reached from search): their photo, their top
@@ -6614,7 +7823,7 @@ function viewCatalogArtist(v, tok) {
     if (albums.length) { pg.sec('ALBUMS', 'アルバム'); pg.tiles('albums', albums); }
     if (singles.length) { pg.sec('SINGLES & EPS', 'シングル'); pg.tiles('singles', singles); }
     fetchRowFlags(top);
-  }).catch(function (e) { if (tok === B.token) showMsg('COULD NOT LOAD', errText(e)); });
+  }).catch(function (e) { if (tok === B.token) showFail(e); });
 }
 
 // a playlist or an album
@@ -6639,7 +7848,8 @@ function viewCollection(v, tok) {
     showTable({
       items: list, total: list.length, numbered: !isPl,
       play: function (i) { var o = {}, s = list[i]; o[opt] = v.id; o.startWith = i; startQueue(o, undefined, s ? { id: s.id, cid: s.cid } : null); },
-      shuffle: function () { startQueue(q, true); }
+      shuffle: function () { startQueue(q, true); },
+      redraw: function () { draw(list, done); }
     });
     if (done && fromApple) fetchRowFlags(list);
   }
@@ -6665,84 +7875,222 @@ function viewCollection(v, tok) {
     .catch(function (e) {
       if (tok !== B.token) return;
       // an empty library playlist answers "not found"
-      if (isPl) draw([], true); else showMsg('COULD NOT LOAD', errText(e));
+      if (isPl && notFound(e)) { draw([], true); return; }
+      setHead({ title: v.name, kind: isPl ? 'PLAYLIST' : 'ALBUM', jp: isPl ? 'プレイリスト' : 'アルバム', art: v.art, meta: '' });
+      showFail(e);
     });
 }
 
 // A page of sections (search results, an artist from Apple Music): a heading,
 // then songs as rows or albums, playlists and artists as tiles.
+// rest: where the others of a section come from, if Apple has more of them
+// (searchRest); the section then ends in a SHOW MORE key.
 function flowPage() {
   clearBody('flow');
   ui.bBody.className = 'mpb-body mpb-flow';
-  var body = ui.bBody;
+  var body = ui.bBody, head = null;
+  function section(name, items, rest, box, make) {
+    var s = B.secs[name] = { items: items, rest: rest || null, key: null };
+    s.add = function (from) {
+      var frag = document.createDocumentFragment();
+      for (var i = from; i < items.length; i++) frag.appendChild(make(i));
+      if (box) box.appendChild(frag); else body.insertBefore(frag, s.key);
+    };
+    if (box) body.appendChild(box);
+    s.add(0);
+    if (rest && rest.left()) body.appendChild(s.key = h('button', { class: 'mpb-more', type: 'button', 'data-more': name }, h('span', { text: 'SHOW MORE' }), jp('もっと見る')));
+    return s;
+  }
   return {
-    sec: function (title, ja) { body.appendChild(h('div', { class: 'mpb-sec' }, h('span', { text: title }), jp(ja))); },
-    songs: function (name, items) {
-      B.secs[name] = { items: items, play: function (i) { var s = items[i]; startQueue({ songs: idsFrom(items, 0, QUEUE_CHUNK), startWith: i }, undefined, s ? { id: s.id, cid: s.cid } : null); } };
-      for (var i = 0; i < items.length; i++) {
+    sec: function (title, ja) { body.appendChild(head = h('div', { class: 'mpb-sec' }, h('span', { text: title }), jp(ja))); },
+    songs: function (name, items, rest) {
+      section(name, items, rest, null, function (i) {
         var row = makeTrackRow();
         row.setAttribute('data-i', String(i));
         row.setAttribute('data-sec', name);
         fillTrackRow(row, items[i], i, false, false);
-        body.appendChild(row);
-      }
+        return row;
+      }).play = function (i) { var s = items[i]; startQueue({ songs: idsFrom(items, 0, QUEUE_CHUNK), startWith: i }, undefined, s ? { id: s.id, cid: s.cid } : null); };
     },
-    tiles: function (name, items, cls) {
-      B.secs[name] = { items: items };
-      var grid = h('div', { class: 'mpg' + (cls ? ' ' + cls : '') });
-      for (var i = 0; i < items.length; i++) grid.appendChild(makeTile(items[i], i, name));
-      body.appendChild(grid);
+    tiles: function (name, items, rest) {
+      section(name, items, rest, h('div', { class: 'mpg' }), function (i) { return makeTile(items[i], i, name); });
+    },
+    // artists: one slim row of them; a key in the heading opens the others
+    artists: function (name, items) {
+      var grid = h('div', { class: 'mpg mpg-artists' }), all = h('button', { class: 'mpb-all', type: 'button', 'data-all': name });
+      head.appendChild(all);
+      section(name, items, null, grid, function (i) { return makeArtistChip(items[i], i, name); });
+      B.secs[name].fold = function (open) {
+        if (open !== undefined) grid.setAttribute('data-open', open ? '1' : '0');
+        var on = grid.getAttribute('data-open') === '1', cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length, c = grid.children, i;
+        for (i = 0; i < c.length; i++) c[i].hidden = !on && i >= cols;
+        all.hidden = c.length <= cols;
+        all.textContent = on ? 'SHOW LESS' : 'SHOW ALL ' + c.length;
+        all.setAttribute('aria-expanded', on ? 'true' : 'false');
+      };
+      B.secs[name].fold(false);
+      if (window.ResizeObserver) (B.artRow = new ResizeObserver(function () { if (B.secs[name] && B.secs[name].fold) B.secs[name].fold(); })).observe(grid);
+    }
+  };
+}
+// SHOW MORE: the next ones of that section, under the ones there are.
+function moreOf(name) {
+  var s = B.secs[name], tok = B.token, have = {}, from;
+  if (!s || !s.rest || !s.key || s.key.disabled) return;
+  s.key.disabled = true;
+  s.key.firstChild.textContent = 'LOADING';
+  s.rest.next().then(function (list) {
+    from = s.items.length;
+    s.items.forEach(function (x) { have[x.id] = 1; });
+    list.forEach(function (x) { if (!have[x.id]) { have[x.id] = 1; s.items.push(x); } });       // (Apple's pages overlap a little)
+    if (tok !== B.token || B.secs[name] !== s) return;       // (gone to another page: they will be there on the way back)
+    s.add(from);
+    s.key.disabled = false;
+    s.key.firstChild.textContent = 'SHOW MORE';
+    if (!s.rest.left()) { s.key.remove(); s.key = null; }
+    if (s.play) fetchRowFlags(s.items.slice(from));
+  }, function (e) {
+    if (tok !== B.token || !s.key) return;
+    s.key.disabled = false;
+    s.key.firstChild.textContent = 'COULD NOT LOAD: TRY AGAIN';
+    dlog('search: more of ' + name + ': ' + errText(e));
+  });
+}
+
+// An artist found by the search: Apple Music's come with a photo and what
+// they play (g); the library's have neither until markArtists has asked.
+function artistTile(x, lib) {
+  var a = x.attributes || {};
+  return { id: x.id, kind: 'artist', n: a.name || 'Unknown', a: '', g: (a.genreNames && a.genreNames[0]) || '', lib: !!lib, art: (a.artwork && a.artwork.url) || '' };
+}
+function makeArtistChip(t, i, sec) {
+  var el = h('button', { class: 'mpg-tile mpg-artist', type: 'button', 'data-i': String(i), 'data-sec': sec, 'data-kind': 'artist', title: t.n });
+  fillArtistChip(el, t);
+  return el;
+}
+function fillArtistChip(el, t) {
+  var img = t.art ? h('img', { alt: '', loading: 'lazy', decoding: 'async', src: artUrl(t.art, 40) }) : h('span', { class: 'mpg-ph' }, svg(I.person));
+  el.replaceChildren(img, h('span', { class: 'mpg-at' }, h('span', { class: 'nm', text: t.n }),
+    h('span', { class: 'sb' }, t.lib ? h('span', { class: 'mpg-in', title: 'In your library' }, svg(I.check)) : null,
+      h('span', { text: t.g || (t.lib ? 'In your library' : 'Artist') }))));
+}
+// Which of the artists found are in the library? Several can have the same
+// name, so the library's own entry says which one it is - and what the
+// library's artists look like and play.
+function markArtists(artists, tok) {
+  if (!authorized() || !artists.length) return;
+  (DB.artists ? Promise.resolve(DB.artists) : loadArtists()).then(function (all) {
+    var names = {}, ids;
+    artists.forEach(function (a) { names[a.n.toLowerCase()] = 1; });
+    ids = all.filter(function (a) { return names[a.n.toLowerCase()]; }).map(function (a) { return a.id; }).slice(0, 25);
+    if (!ids.length) return null;
+    return api('/v1/me/library/artists', { ids: ids.join(','), include: 'catalog' });
+  }).then(function (d) {
+    var mine = {}, row = B.secs.artists;
+    ((d && d.data) || []).forEach(function (x) {
+      var c = x.relationships && x.relationships.catalog && x.relationships.catalog.data && x.relationships.catalog.data[0];
+      if (c) { mine[c.id] = 1; mine[x.id] = c.attributes || {}; }
+    });
+    artists.forEach(function (a, i) {
+      var c = mine[a.id], was = [a.lib, a.g, a.art].join();
+      if (c === 1) a.lib = true;
+      else if (c) { a.g = a.g || (c.genreNames && c.genreNames[0]) || ''; a.art = a.art || (c.artwork && c.artwork.url) || ''; }
+      if (tok === B.token && row && row.items === artists && was !== [a.lib, a.g, a.art].join()) {
+        var el = ui.bBody.querySelector('.mpg-artist[data-i="' + i + '"]');
+        if (el) fillArtistChip(el, a);
+      }
+    });
+  }).catch(function () {});
+}
+
+// The rest of one kind of result, 25 at a time. from: the places it comes
+// from, one after the other: {path, type, pack, at: how many are there already}
+var SEARCH_N = 15, SEARCH_MORE = 25;
+function searchRest(term, from) {
+  return {
+    left: function () { return from.length > 0; },
+    next: function () {
+      var p = from[0];
+      if (!p) return Promise.resolve([]);
+      return api(p.path, { term: term, types: p.type, limit: SEARCH_MORE, offset: p.at }).then(function (d) {
+        var r = (d.results || {})[p.type] || {}, list = r.data || [];
+        p.at += list.length;
+        if (!r.next || !list.length) from.shift();
+        return list.map(p.pack);
+      });
     }
   };
 }
 
-// An artist as a tile: Apple Music's have a photo; the library's have none.
-function artistTile(x, lib) {
-  var a = x.attributes || {};
-  return { id: x.id, kind: 'artist', n: a.name || 'Unknown', a: lib ? 'In your library' : 'Artist', art: (a.artwork && a.artwork.url) || '' };
-}
-
-// Search: the artists first (their profiles), then the songs, the albums,
-// and the playlists last - the library's ahead of Apple Music's in each.
-var SEARCH_ARTISTS = 8;
+// Search: the artists first (their profiles, in one slim row), then the
+// songs, the albums, and the playlists last - the library's ahead of Apple
+// Music's in each. While the next search is on its way (one more letter) the
+// results of the last one stay, dimmed. What was found is kept with the view
+// (v.res): back from an album, the results are there at once.
 function viewSearch(v, tok) {
-  setHead({ title: 'Search: ' + v.term, jp: '検索', meta: 'searching...', hideActions: true });
-  showMsg('SEARCHING', '検索中');
-  var sf = storefront();
+  var sf = storefront(), bad = null, badOne = '', libPath = '/v1/me/library/search', catPath = '/v1/catalog/' + sf + '/search';
+  setHead({ title: 'Search: ' + v.term, jp: '検索', meta: v.res ? '' : 'searching...', hideActions: true });
+  if (v.res) { draw(v.res); return; }
+  if (B.results) ui.bBody.setAttribute('data-stale', '1'); else showMsg('SEARCHING', '検索中');
+  // (one of the two may fail and the other still have something to show)
+  function results(p, who) {
+    return p.then(function (d) { return d.results || {}; }, function (e) { bad = bad || e; badOne = who; return {}; });
+  }
   var lib = authorized()
-    ? api('/v1/me/library/search', { term: v.term, types: 'library-songs,library-albums,library-playlists,library-artists', limit: 15 })
-        .then(function (d) { return d.results || {}; }, function () { return {}; })
+    ? results(api(libPath, { term: v.term, types: 'library-songs,library-albums,library-playlists,library-artists', limit: SEARCH_N }), 'your library')
     : Promise.resolve({});
-  var cat = api('/v1/catalog/' + sf + '/search', { term: v.term, types: 'artists,songs,albums,playlists', limit: 15 })
-    .then(function (d) { return d.results || {}; }, function () { return {}; });
+  var cat = results(api(catPath, { term: v.term, types: 'artists,songs,albums,playlists', limit: SEARCH_N }), 'Apple Music');
 
   Promise.all([lib, cat]).then(function (res) {
-    if (tok !== B.token) return;
-    var L = res[0], C = res[1];
+    var L = res[0], C = res[1], f = {};
     function arr(o, k, pack) { return ((o[k] && o[k].data) || []).map(pack); }
-    var libSongs = arr(L, 'library-songs', packSong), catSongs = arr(C, 'songs', packSong);
-    var albums = arr(L, 'library-albums', packTile).concat(arr(C, 'albums', packTile));
-    var pls = arr(L, 'library-playlists', packTile).concat(arr(C, 'playlists', packTile));
-    // the artists: Apple Music's (with their photos and whole catalogue),
-    // then any in the library that Apple Music's results did not name
-    var artists = arr(C, 'artists', function (x) { return artistTile(x, false); }), named = {};
-    artists.forEach(function (a) { named[a.n.toLowerCase()] = 1; });
-    arr(L, 'library-artists', function (x) { return artistTile(x, true); }).forEach(function (a) {
-      if (!named[a.n.toLowerCase()]) artists.push(a);
-    });
-    artists = artists.slice(0, SEARCH_ARTISTS);
-    var n = artists.length + libSongs.length + catSongs.length + albums.length + pls.length;
-    setMeta(n ? n + ' results' : 'nothing found');
-    if (!n) { showMsg('NOTHING FOUND', '見つかりません'); return; }
-
-    var pg = flowPage();
-    if (artists.length) { pg.sec('ARTISTS', 'アーティスト'); pg.tiles('artists', artists, 'mpg-artists'); }
-    if (libSongs.length) { pg.sec('SONGS: YOUR LIBRARY', 'ライブラリの曲'); pg.songs('libSongs', libSongs); }
-    if (catSongs.length) { pg.sec(libSongs.length ? 'SONGS: APPLE MUSIC' : 'SONGS', 'カタログの曲'); pg.songs('catSongs', catSongs); }
-    if (albums.length) { pg.sec('ALBUMS', 'アルバム'); pg.tiles('albums', albums); }
-    if (pls.length) { pg.sec('PLAYLISTS', 'プレイリスト'); pg.tiles('pls', pls); }
-    fetchRowFlags(catSongs);            // which of Apple's songs are in the library already
+    // (Apple says "there is more" for its own results; a full page says it for the library's)
+    function rest(kind, pack) {
+      var from = [], l = L['library-' + kind], c = C[kind], n;
+      if (l && l.data && l.data.length >= SEARCH_N) from.push({ path: libPath, type: 'library-' + kind, pack: pack, at: l.data.length });
+      if (c && c.next) { n = /[?&]offset=(\d+)/.exec(c.next); from.push({ path: catPath, type: kind, pack: pack, at: n ? +n[1] : c.data.length }); }
+      return from;
+    }
+    var songs = rest('songs', packSong);
+    f.libSongs = arr(L, 'library-songs', packSong);
+    f.catSongs = arr(C, 'songs', packSong);
+    f.moreLib = searchRest(v.term, songs.filter(function (p) { return p.path === libPath; }));
+    f.moreCat = searchRest(v.term, songs.filter(function (p) { return p.path === catPath; }));
+    f.albums = arr(L, 'library-albums', packTile).concat(arr(C, 'albums', packTile));
+    f.moreAlbums = searchRest(v.term, rest('albums', packTile));
+    f.pls = arr(L, 'library-playlists', packTile).concat(arr(C, 'playlists', packTile));
+    f.morePls = searchRest(v.term, rest('playlists', packTile));
+    // the artists: Apple Music's (with their photos and whole catalogue), and
+    // right behind the first of them any in the library that Apple Music's
+    // results did not name (there, they are in the row whatever its length)
+    f.artists = arr(C, 'artists', function (x) { return artistTile(x, false); });
+    var named = {}, mine;
+    f.artists.forEach(function (a) { named[a.n.toLowerCase()] = 1; });
+    mine = arr(L, 'library-artists', function (x) { return artistTile(x, true); }).filter(function (a) { return !named[a.n.toLowerCase()]; });
+    f.artists.splice.apply(f.artists, [1, 0].concat(mine));
+    f.n = f.artists.length + f.libSongs.length + f.catSongs.length + f.albums.length + f.pls.length;
+    f.say = bad ? '  (' + badOne + ' did not answer)' : '';
+    if (!bad) v.res = f;
+    if (tok !== B.token) return;
+    if (!f.n && bad) { setMeta(''); showFail(bad); return; }
+    draw(f);
   });
+
+  function draw(f) {
+    var more = [f.moreLib, f.moreCat, f.moreAlbums, f.morePls].some(function (m) { return m.left(); });
+    setMeta(f.n ? f.n + (more ? '+' : '') + ' results' + f.say : 'nothing found');
+    if (!f.n) { showMsg('NOTHING FOUND', '見つかりません'); return; }
+    var pg = flowPage();
+    B.results = true;
+    if (f.artists.length) { pg.sec('ARTISTS', 'アーティスト'); pg.artists('artists', f.artists); }
+    if (f.libSongs.length) { pg.sec('SONGS: YOUR LIBRARY', 'ライブラリの曲'); pg.songs('libSongs', f.libSongs, f.moreLib); }
+    if (f.catSongs.length) { pg.sec(f.libSongs.length ? 'SONGS: APPLE MUSIC' : 'SONGS', 'カタログの曲'); pg.songs('catSongs', f.catSongs, f.moreCat); }
+    if (f.albums.length) { pg.sec('ALBUMS', 'アルバム'); pg.tiles('albums', f.albums, f.moreAlbums); }
+    if (f.pls.length) { pg.sec('PLAYLISTS', 'プレイリスト'); pg.tiles('pls', f.pls, f.morePls); }
+    fetchRowFlags(f.catSongs);          // which of Apple's songs are in the library already
+    markArtists(f.artists, tok);        // ...and which artists
+    markBrowserCurrent();
+  }
 }
 
 function viewSignIn() {
@@ -6752,11 +8100,29 @@ function viewSignIn() {
     h('button', { class: 'mp-key mpc-lib', 'data-act': 'apple', type: 'button' }, h('span', { text: 'OPEN APPLE MUSIC' }), jp('サインイン')));
 }
 
+// The page the player opens on: the one it was left on (a search is not kept).
+function keepView(v) {
+  if (v && /^(recent|songs|albums|artists|playlist|album|artist)$/.test(v.kind))
+    store.set('view', { kind: v.kind, id: v.id, name: v.name, artist: v.artist, art: v.art });
+}
+function lastView() {
+  var v = store.get('view', null), k = v && v.kind;
+  if (/^(songs|albums|artists)$/.test(k)) return { kind: k };
+  // (a playlist that has been deleted since is not opened again)
+  if (/^(playlist|album|artist)$/.test(k) && v.id && !(k === 'playlist' && isLibId(k, v.id) && DB.playlists &&
+      !DB.playlists.some(function (p) { return p.id === v.id; }))) return v;
+  return { kind: 'recent' };
+}
+
 function renderView() {
   var v = B.view;
   if (!v || !ui.browser) return;
   var tok = ++B.token;
   syncNav();
+  keepView(v);
+  clearTimeout(B.findTimer);
+  syncCols();
+  takePlace(v, tok);
   if (!S.music) {
     setHead({ title: 'Music Player', jp: 'ミュージックプレーヤー', meta: '', hideActions: true });
     showMsg('STARTING UP', '起動中');
@@ -6793,8 +8159,13 @@ function renderNavPlaylists() {
   }
   ui.navPls.replaceChildren(frag);
   ui.navPlCount.textContent = list.length ? String(list.length) : '';
-  if (ui.navPlReset) ui.navPlReset.hidden = !list.length || !store.get('plOrder', null);
+  if (ui.navPlReset) {
+    ui.navPlReset.hidden = !list.length || !(PLWAS || store.get('plOrder', null));
+    ui.navPlReset.textContent = PLWAS ? 'UNDO' : 'RESET';
+    ui.navPlReset.title = PLWAS ? 'Bring your own order of the playlists back' : 'Put your playlists back in Apple Music\'s order (it can be undone)';
+  }
   syncNav();
+  cxStats();                                 // (their number, at once: it said -- until the next look, up to 5 s later)
 }
 
 // ---- the listener's own order for the playlists ----
@@ -6811,8 +8182,21 @@ function orderedPlaylists() {
     .map(function (x) { return x.p; });
 }
 function savePlaylistOrder(ids) {
+  PLWAS = null;
   store.set('plOrder', ids);
   renderNavPlaylists();
+}
+// RESET: Apple's order again. The key then says UNDO, until a playlist is
+// dragged or the player is closed: the order that was there comes back.
+var PLWAS = null;
+function resetPlaylistOrder() {
+  var was = store.get('plOrder', null);
+  if (PLWAS) { savePlaylistOrder(PLWAS); notice('YOUR OWN ORDER IS BACK', true); return; }
+  if (!was) return;
+  store.del('plOrder');
+  PLWAS = was;
+  renderNavPlaylists();
+  notice('PLAYLISTS IN APPLE MUSIC\'S ORDER   (UNDO brings yours back)', true);
 }
 function navPlItems() {
   return Array.prototype.filter.call(ui.navPls.children, function (c) { return c.classList && c.classList.contains('mpa-nav-item'); });
@@ -6941,7 +8325,14 @@ function onBodyClick(e) {
     openTile(sn ? (B.secs[sn] && B.secs[sn].items[idx]) : (B.tiles && B.tiles[idx]));
     return;
   }
-  var row = t.closest('.mpr');
+  var row = t.closest('.mpr'), more = t.closest('[data-more], [data-all]');
+  if (more) {                          // (search results: SHOW MORE under a section, SHOW ALL beside the artists)
+    if (e.type !== 'click') return;
+    var sc = B.secs[more.getAttribute('data-all')];
+    if (sc && sc.fold) sc.fold(more.getAttribute('aria-expanded') !== 'true');
+    else moreOf(more.getAttribute('data-more'));
+    return;
+  }
   if (!row) { onActClick(e); return; }
   var key = t.closest('[data-row]');
   if (key) {                           // one of the row's own keys: + (add to library) or ... (menu)
@@ -6951,7 +8342,7 @@ function onBodyClick(e) {
     if (key.getAttribute('data-row') === 'add') doAddToLibrary(song);
     else {
       var box = key.getBoundingClientRect();
-      openSongMenu(song, box.right - 236, box.bottom + 4, { play: rowPlay(row) });
+      openSongMenu(song, box.right - 236, box.bottom + 4, rowOpts(row));
     }
     return;
   }
@@ -6973,6 +8364,13 @@ function onBodyClick(e) {
   if (e.type === 'dblclick' && B.play) B.play(i);
 }
 
+// what the menu of a row can do besides: play it, take it out of the playlist on screen
+function rowOpts(row) {
+  var v = B.view, o = { play: rowPlay(row) };
+  if (v && v.kind === 'playlist' && !row.getAttribute('data-sec') && isLibId('playlist', v.id))
+    (DB.playlists || []).forEach(function (p) { if (p.id === v.id && p.ed === true) o.pl = p; });
+  return o;
+}
 // right-click on a song: its menu
 function onBodyMenu(e) {
   var row = e.target.closest && e.target.closest('.mpr');
@@ -6988,7 +8386,7 @@ function onBodyMenu(e) {
     B.sel = +row.getAttribute('data-i');
     if (B.vlist) B.vlist.update(true);
   }
-  openSongMenu(song, e.clientX, e.clientY, { play: rowPlay(row) });
+  openSongMenu(song, e.clientX, e.clientY, rowOpts(row));
 }
 // ...and on a row of the queue
 function onListMenu(e) {
@@ -6997,15 +8395,22 @@ function onListMenu(e) {
   var i = parseInt(row.getAttribute('data-i'), 10), it = queueItems()[i];
   if (!it) return;
   e.preventDefault();
-  openSongMenu(songFromItem(it), e.clientX, e.clientY, i === curIndex() ? {} : { play: function () { jumpTo(i, row.getAttribute('data-id') || ''); } });
+  queueSelect(row);
+  QV.on = true;
+  openSongMenu(songFromItem(it), e.clientX, e.clientY, i === curIndex() ? {} : {
+    play: function () { jumpTo(i, row.getAttribute('data-id') || ''); },
+    q: rowOpen(row) ? { i: i, id: row.getAttribute('data-id') || '' } : null
+  });
 }
 
 function onSearchInput() {
   clearTimeout(B.searchTimer);
+  // (one letter may be the first of many: a little more time. One sign can
+  // also be all there is to type - 嵐 is a band - so it is looked for, too.)
   B.searchTimer = setTimeout(function () {
     var term = ui.search.value.trim();
-    if (term.length < 2) {
-      if (!term && B.view && B.view.kind === 'search') {
+    if (!term) {
+      if (B.view && B.view.kind === 'search') {
         var v = B.hist.pop() || { kind: 'recent' };
         B.view = v;
         renderView();
@@ -7013,7 +8418,7 @@ function onSearchInput() {
       return;
     }
     go({ kind: 'search', term: term });
-  }, 320);
+  }, ui.search.value.trim().length === 1 ? 600 : 320);
 }
 
 // What changed when signing in or out, or when the player first appears.
@@ -7803,6 +9208,11 @@ function floatMove(win) {
   dlog('floating player: ' + win.innerWidth + 'x' + win.innerHeight);
 }
 
+// The small display under the clock. Also a key: a click changes what it shows.
+function meterCanvas() {
+  return h('canvas', { class: 'mpc-viz', 'data-act': 'meter', role: 'button', tabindex: '0', 'aria-label': 'Change what the small display shows' });
+}
+
 // After a move: fresh pictures for the two displays (a graphics context
 // belongs with its page), and the moving parts started again where the
 // player is now.
@@ -7811,9 +9221,10 @@ function floatFresh() {
   viz.raf = VZ.raf = LY.raf = COVER.raf = 0;          // (a frame asked of the old page never comes)
   viz.last = VZ.last = 0;
   if (ui.viz && ui.viz.parentNode) {
-    var c = h('canvas', { class: 'mpc-viz', 'aria-hidden': 'true' });
+    var c = meterCanvas();
     ui.viz.parentNode.replaceChild(c, ui.viz);
     ui.viz = c;
+    meterTitle();
   }
   if (VZ.gl) { try { var x = VZ.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } catch (e) {} }
   if (ui.vzCanvas && ui.vzCanvas.parentNode) vzNewCanvas();
@@ -7917,7 +9328,9 @@ var ACT = {
   theme: function () { openPanel(); },
   v2: function () { setCx(true); },     // (V1's key back to the terminal)
   addview: function () { doAddCollection(B.view); },
-  plreset: function () { store.del('plOrder'); renderNavPlaylists(); notice('PLAYLISTS BACK IN APPLE MUSIC\'S ORDER', true); },
+  again: function () { if (B.view) B.view.res = null; renderView(); },                  // (a list that could not be loaded: once more)
+  plreset: function () { resetPlaylistOrder(); },
+  qclear: function () { if (undoGood()) queueUndo(); else queueClear(); },
   nowmenu: function () {                 // the "+ ADD" on the song display: the menu for the song that is playing
     var it = nowItem();
     if (!it || !ui.chipAdd) return;
@@ -7962,9 +9375,9 @@ var ACT = {
   meter: function () { meterNext(); },
   poptest: function () { npSettings(); NP.last = ''; npSend(); send('popup|test'); },
   ontop: function () { setOnTop(!S.onTop); },
-  pl: function () { setPanel('pl', !S.showPl); },
-  viz: function () { setPanel('viz', !S.showViz); },
-  lyr: function () { setPanel('lyr', !S.showLyr); },
+  pl: function () { panelKey('pl'); },
+  viz: function () { panelKey('viz'); },
+  lyr: function () { panelKey('lyr'); },
   vizprev: function () { vzStep(-1); },
   viznext: function () { vzStep(1); },
   vizlist: function () { vzMenu(ui.vzMenu.hidden); },
@@ -7978,6 +9391,17 @@ var ACT = {
   back: function () { goBack(); },
   playview: function () { if (B.play) B.play(B.sel >= 0 ? B.sel : 0); },
   shuffleview: function () { if (B.shuffle) B.shuffle(); },
+  mute: function () {                    // the speaker beside the volume: silent, and back to where it was
+    var m = S.music;
+    if (!m) return;
+    try {
+      if (m.volume > 0) { store.set('volWas', m.volume); m.volume = 0; }
+      else m.volume = +store.get('volWas', 0) || 0.5;
+    } catch (e) {}
+    refreshVolume();
+  },
+  find: function () { if (typeof (B.view || {}).find === 'string') closeFind(); else if (canFind()) openFind(); },
+  findclose: function () { closeFind(); },
   timemode: function () { S.remaining = !S.remaining; store.set('remaining', S.remaining); refreshTime(); },
   play: function () { call('play'); },
   pause: function () { S.haltAt = performance.now(); call('pause'); },
@@ -8002,6 +9426,7 @@ var ACT = {
       }
     } catch (e) {}
     setTimeout(refreshModes, 60);
+    setTimeout(queueMore, 400);              // (in the other order this song may be near the end)
   },
   repeat: function () {
     var m = S.music, mk = MK();
@@ -8037,6 +9462,8 @@ function setMode(mode) {
   S.mode = mode;
   applyTheme();
   cxSync();                            // (before the compact size is measured: the deck is back)
+  editMini();
+  syncPanels();                        // (a small window: how much of it the panels may take, fitRoom)
   notifyHost();
   closePanel();
   if (mode === 'compact') {
@@ -8090,12 +9517,16 @@ function compactSize() {
 
 // Switch one of the panels on or off: 'viz', 'lyr' or 'pl' (the queue).
 function setPanel(which, on) {
-  var key = which === 'viz' ? 'showViz' : which === 'lyr' ? 'showLyr' : 'showPl';
+  var key = PANEL_KEY[which];
   S[key] = !!on;
   store.set(key, S[key]);
   if (which === 'viz' && !on) { S.vizBig = false; vzMenu(false); }
   syncPanels();
   requestCompactSize();
+  panelWake(which, on);
+}
+// a panel came up (or went): get it going, and let the parts around it re-measure
+function panelWake(which, on) {
   if (which === 'pl' && on) markCurrent(true);
   if (which === 'viz' && on) { VZ.last = 0; vzKick(); }
   if (which === 'lyr' && on) { lyRefresh(); lyKick(); }
@@ -8106,14 +9537,85 @@ function setPanel(which, on) {
     if (deckShown()) setMarquee(S.marquee, true);
   }, 80);
 }
+var PANEL_KEY = { viz: 'showViz', lyr: 'showLyr', pl: 'showPl' };
+// Is this panel on the screen's plan? Usually that is its switch; while the
+// panels are folded away (a small window, below), only the one called up is.
+function panelOn(which) { return fitFolded() ? FIT.peek === which : S[PANEL_KEY[which]]; }
+// The panel's key, VIS LYR PL, F2 F3 F4 or the cross in its corner: on or
+// off - or, while the panels are folded, up in the list's place and back.
+function panelKey(which) {
+  if (fitFolded()) { fitPeek(FIT.peek === which ? '' : which); return; }
+  setPanel(which, !S[PANEL_KEY[which]]);
+  if (fitFolded() && S[PANEL_KEY[which]]) fitPeek(which);      // (it did not fit under the list)
+}
 
-function syncPanels() {
+// ---- small windows: room for the list ----
+// The list in the middle always gets about five songs (FIT_LIST: its heading,
+// the line over the columns and the rows). In a window too low for that, the
+// rest makes way, in this order (#mp-app[data-fit]; what each part looks like
+// then is in player.css, "small windows: room for the list"):
+//   0  all as usual; only the panels under the list get lower, down to FIT_BAY
+//   1  the player's own bar goes slim (data-slim)
+//   2  the panels fold away as well. Their keys then bring one up in the
+//      list's place (data-peek) and put it back. The switches stay the way
+//      the user set them: with room again, the panels are back.
+// Only windows narrower than 860px need it: wider ones have the panels in a
+// column of their own beside the list.
+var FIT_LIST = 268, FIT_BAY = 150;
+var FIT = { level: 0, peek: '', back: null, sig: '', mq: window.matchMedia ? matchMedia('(max-width: 859px)') : null };
+function fitFolded() { return FIT.level === 2 && S.mode === 'full'; }
+function fitSig() {
+  return [S.mode, window.innerWidth, window.innerHeight, S.theme, CX.on, S.showViz, S.showLyr, S.showPl, !!(ui.app && ui.app.offsetHeight)].join();
+}
+function fitRoom() {
+  var app = ui.app, was = FIT.level, level = 0, room = 0, any, H = window.innerHeight;
+  if (!app || !ui.browser) return;
+  FIT.sig = fitSig();
+  if (S.mode === 'full' && FIT.mq && FIT.mq.matches && app.offsetHeight > 0) {
+    any = S.showViz || S.showLyr || S.showPl;
+    app.setAttribute('data-fit-try', '1');              // (the panels are out of the way while the room is measured)
+    for (; level < 3; level++) {
+      app.setAttribute('data-fit', level);
+      app.setAttribute('data-slim', level ? '1' : '0');
+      room = ui.browser.offsetHeight - FIT_LIST;
+      if (level === 2 || room >= (any ? FIT_BAY : 0)) break;
+    }
+    app.removeAttribute('data-fit-try');
+    app.style.setProperty('--mp-bay', Math.max(FIT_BAY, Math.min(room, Math.round(H * (!CX.on ? .31 : window.innerWidth < 600 ? .3 : .34)))) + 'px');
+  } else {
+    app.setAttribute('data-fit', '0');
+    app.setAttribute('data-slim', '0');
+    app.style.removeProperty('--mp-bay');
+  }
+  FIT.level = level;
+  if (level !== 2) FIT.peek = '';
+  panelMarks();
+  if (level !== was) fitWake();
+  inkApply();                          // (the inks go by where the parts are)
+}
+// bring a folded panel up in the list's place ('' = back to the list)
+function fitPeek(which) {
+  if (!fitFolded()) which = '';
+  if (FIT.peek === which) return;
+  FIT.peek = which;
+  if (which !== 'viz') { S.vizBig = false; vzMenu(false); }
+  syncPanels();
+  fitWake();
+}
+function fitWake() {
+  ['viz', 'lyr', 'pl'].forEach(function (w) { if (panelOn(w)) panelWake(w, true); });
+  panelWake('', false);
+}
+
+function syncPanels() { fitRoom(); }
+function panelMarks() {
   if (!ui.app) return;
-  ui.app.setAttribute('data-pl', S.showPl ? '1' : '0');
-  ui.app.setAttribute('data-viz', S.showViz ? '1' : '0');
-  ui.app.setAttribute('data-lyr', S.showLyr ? '1' : '0');
+  ui.app.setAttribute('data-pl', panelOn('pl') ? '1' : '0');
+  ui.app.setAttribute('data-viz', panelOn('viz') ? '1' : '0');
+  ui.app.setAttribute('data-lyr', panelOn('lyr') ? '1' : '0');
   ui.app.setAttribute('data-vizbig', S.vizBig ? '1' : '0');
-  [[ui.tgViz, S.showViz], [ui.tgLyr, S.showLyr], [ui.tgPl, S.showPl]].forEach(function (x) {
+  if (FIT.peek) ui.app.setAttribute('data-peek', FIT.peek); else ui.app.removeAttribute('data-peek');
+  [[ui.tgViz, panelOn('viz')], [ui.tgLyr, panelOn('lyr')], [ui.tgPl, panelOn('pl')]].forEach(function (x) {
     if (!x[0]) return;
     x[0].setAttribute('data-on', x[1] ? '1' : '0');
     x[0].setAttribute('aria-pressed', x[1] ? 'true' : 'false');
@@ -8458,7 +9960,7 @@ function cxLib() {
 // the lamps on the rail
 function cxPanels() {
   if (!CX.built) return;
-  var on = { lib: cxNarrow() ? CX.dir : CX.nav, lyr: S.showLyr, vis: S.showViz, que: S.showPl, big: S.vizBig }, k;
+  var on = { lib: cxNarrow() ? CX.dir : CX.nav, lyr: panelOn('lyr'), vis: panelOn('viz'), que: panelOn('pl'), big: S.vizBig }, k;
   for (k in ui.cxFk) {
     setAttr(ui.cxFk[k], 'data-on', on[k] ? '1' : '0');
     setAttr(ui.cxFk[k], 'aria-pressed', on[k] ? 'true' : 'false');
@@ -8688,7 +10190,7 @@ function cxSecond() {
 function cxStats() {
   if (!CX.on || !ui.cxStats) return;
   var n = {
-    songs: DB.songsTotal || (DB.songs ? DB.songs.length : 0),
+    songs: DB.songsTotal > 0 ? DB.songsTotal : (DB.songs ? DB.songs.length : 0),     // (-1: not known yet)
     albums: DB.albums ? DB.albums.length : 0,
     artists: DB.artists ? DB.artists.length : 0,
     pls: navPlItems().length
@@ -8840,7 +10342,7 @@ function buildApp() {
 
   // ---- deck ----
   ui.time = h('button', { class: 'mpc-time', 'data-act': 'timemode', title: 'Click to switch between elapsed and remaining time', type: 'button', text: '--:--' });
-  ui.viz = h('canvas', { class: 'mpc-viz', 'data-act': 'meter', role: 'button', 'aria-label': 'Change what the small display shows' });
+  ui.viz = meterCanvas();
   meterTitle();
   var clockLcd = h('div', { class: 'mpc-lcd mpc-clock' },
     h('div', { class: 'mpc-state' }, svg(I.play, 's-play'), svg(I.pause, 's-pause'), svg(I.stop, 's-stop')),
@@ -8869,9 +10371,9 @@ function buildApp() {
   ui.vol = makeSlider('Volume', setVolumePos, null);
   ui.repeatLabel = h('span', { text: 'REPEAT' });
   ui.shuffle = h('button', { class: 'mp-key mpc-toggle', 'data-act': 'shuffle', type: 'button', 'aria-pressed': 'false', title: 'Shuffle' },
-    h('i', { class: 'mp-led' }), h('span', { text: 'SHUFFLE' }));
+    h('i', { class: 'mp-led' }), svg(I.shuffle, 'mpc-tg-ic'), h('span', { text: 'SHUFFLE' }));      // (the sign: in place of the word, in very narrow windows)
   ui.repeat = h('button', { class: 'mp-key mpc-toggle', 'data-act': 'repeat', type: 'button', 'aria-pressed': 'false', title: 'Repeat: off, all, one' },
-    h('i', { class: 'mp-led' }), ui.repeatLabel);
+    h('i', { class: 'mp-led' }), svg(I.repeat, 'mpc-tg-ic'), ui.repeatLabel);
   // the three panel switches, in the spirit of Winamp's EQ / PL keys
   ui.tgViz = smallToggle('viz', 'VIS', 'Visualizer (G)');
   ui.tgLyr = smallToggle('lyr', 'LYR', 'Lyrics (L)');
@@ -8884,7 +10386,7 @@ function buildApp() {
       keyBtn('stop', I.stop, 'Stop (V)', ''),
       keyBtn('next', I.next, 'Next (B)', '')),
     h('div', { class: 'mpc-toggles' }, ui.shuffle, ui.repeat, h('span', { class: 'mp-grip' }), ui.tgViz, ui.tgLyr, ui.tgPl),
-    ui.volBox = h('div', { class: 'mpc-vol' }, svg(I.speaker), ui.vol));
+    ui.volBox = h('div', { class: 'mpc-vol' }, ui.mute = h('button', { class: 'mpc-mute', 'data-act': 'mute', type: 'button', title: 'Mute (M)', 'aria-label': 'Mute', 'aria-pressed': 'false' }, svg(I.speaker), svg(I.muted)), ui.vol));
   // the mouse wheel over the volume (speaker included): small steps either way
   ui.volBox.addEventListener('wheel', function (e) {
     if (!e.deltaY) return;
@@ -8913,6 +10415,12 @@ function buildApp() {
       labelKey('theme', I.theme, 'THEMES', 'テーマ', 'Themes and settings', false),
       labelKey('apple', I.go, 'APPLE', 'ブラウズ', 'Apple Music pages: browse, radio, account', false)));
   ui.nav.addEventListener('click', onNavClick);
+  // narrow (classic): the library is one row of tabs, and an ordinary mouse wheel moves along it
+  ui.nav.addEventListener('wheel', function (e) {
+    if (!e.deltaY || e.deltaX || e.ctrlKey || getComputedStyle(ui.nav).flexDirection !== 'row' || ui.nav.scrollWidth <= ui.nav.clientWidth) return;
+    ui.nav.scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1);
+    e.preventDefault();
+  }, { passive: false });
   // dragging playlists into the order the listener wants
   ui.navPls.addEventListener('pointerdown', onPlDown);
   ui.navPls.addEventListener('pointerover', function (e) {
@@ -8944,18 +10452,38 @@ function buildApp() {
   ui.bActions = h('div', { class: 'mpb-actions' }, ui.bAdd, ui.bPlay, ui.bShuffle);
   var head = ui.bHead = h('div', { class: 'mpb-head' },
     ui.bBack, ui.bArt,
-    h('div', { class: 'mpb-titles' }, ui.bKind, h('div', { class: 'mpb-title' }, ui.bTitle, ui.bTitleJp), ui.bMeta),
+    h('div', { class: 'mpb-titles' }, ui.bKind, h('div', { class: 'mpb-title' }, ui.bTitle, ui.bTitleJp, ui.bProbe = h('span', { class: 'mpb-probe', 'aria-hidden': 'true' })), ui.bMeta),
     ui.bActions);
   head.addEventListener('click', onActClick);
+  function colKey(cls, by, text) {
+    return h('button', { class: cls, type: 'button', 'data-sort': by }, h('span', { text: text }), h('i', { class: 'mpb-dir' }));
+  }
+  ui.bFindKey = h('button', { class: 'n', type: 'button', 'data-act': 'find', title: 'Filter this list (' + (HOST_KIND === 'windows' ? 'Ctrl' : 'Cmd') + '+F)', 'aria-label': 'Filter this list', 'aria-pressed': 'false' }, svg(I.search));
+  ui.bFind = h('input', { type: 'text', placeholder: 'Filter this list  絞り込み', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Filter this list' });
+  ui.bFind.addEventListener('input', onFindInput);
+  ui.bFindN = h('span', { class: 'cnt', 'aria-live': 'polite' });
   var cols = ui.bCols = h('div', { class: 'mpb-cols' },
-    h('span', { class: 'n', text: '#' }), h('span', { class: 't', text: 'TITLE' }), h('span', { class: 'a', text: 'ARTIST' }),
-    h('span', { class: 'al', text: 'ALBUM' }), h('span', { class: 'd', text: 'TIME' }));
+    ui.bFindKey, colKey('t', 'n', 'TITLE'), colKey('a', 'a', 'ARTIST'), colKey('al', 'al', 'ALBUM'), colKey('d', 'd', 'TIME'),
+    h('div', { class: 'mpb-find' }, ui.bFind, ui.bFindN, keyBtn('findclose', I.close, 'Close the filter (Esc)', 'mpc-ibtn')));
+  ui.bColName = cols.children[1].firstChild;
+  cols.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-sort]');
+    if (!b) { onActClick(e); return; }
+    if (e.detail > 0) b.blur();
+    setSort(b.getAttribute('data-sort'));
+  });
+  ui.bNone = h('div', { class: 'mpb-none' }, h('div', { class: 'big' }, h('span', { text: 'NOTHING HERE HAS' }), jp('見つかりません')), ui.bNoneWhat = h('div', { class: 'what' }),
+    h('button', { class: 'mp-key mpc-lib', 'data-act': 'findclose', type: 'button' }, h('span', { text: 'SHOW ALL' }), jp('すべて')));
   ui.bBody = h('div', { class: 'mpb-body', tabindex: '-1' });
   ui.bBody.addEventListener('click', onBodyClick);
   ui.bBody.addEventListener('dblclick', onBodyClick);
   ui.bBody.addEventListener('contextmenu', onBodyMenu);
   ui.bBody.addEventListener('scroll', closeMenu, { passive: true });
   ui.bBody.addEventListener('scroll', heroFold, { passive: true });
+  ui.bBody.addEventListener('scroll', notePlace, { passive: true });
+  ['wheel', 'pointerdown', 'touchstart'].forEach(function (n) {       // (scrolled by hand: no longer held where it was)
+    ui.bBody.addEventListener(n, function () { B.place = null; }, { passive: true });
+  });
   head.addEventListener('wheel', heroWheel, { passive: false });
   cols.addEventListener('wheel', heroWheel, { passive: false });
   // the keys' width (the folded name stops short of them) and the fold's
@@ -8963,7 +10491,7 @@ function buildApp() {
   if (window.ResizeObserver) {
     var ro = new ResizeObserver(function () {
       heroDist.v = null;
-      if (ui.browser) syncHero();
+      if (ui.browser) { syncHero(); heroFit(); }
       ui.bHead.style.setProperty('--mpb-aw', ui.bActions.offsetWidth + 'px');
     });
     ro.observe(ui.bActions);
@@ -8980,6 +10508,7 @@ function buildApp() {
   ui.count = h('span', { class: 'mpc-pl-count' });
   ui.plHead = h('div', { class: 'mpp-head' },
     h('span', { text: 'QUEUE' }), jp('再生リスト'), ui.count, h('span', { class: 'mp-grip' }),      // "play list"
+    ui.qClear = h('button', { class: 'mpa-pl-reset mpc-q-clear', type: 'button', 'data-act': 'qclear', hidden: true }),
     keyBtn('pl', I.close, 'Hide the queue (Q)', 'mpc-ibtn'));
   ui.list = h('div', { class: 'mpc-pl-list', role: 'listbox', 'aria-label': 'Queue' });
   ui.total = h('span', { class: 'mpc-pl-total', lang: 'ja' });
@@ -8994,10 +10523,16 @@ function buildApp() {
     h('span', { class: 'mpc-pl-keys' }, ui.sgKey,
       textKey('full', 'OPEN LIBRARY', 'ライブラリ', 'Open the full player to play something else', null, 'only-compact')));
   var pl = h('div', { class: 'mpp mpc-pl' },
-    arLayer('queue'), ui.plHead, ui.list,
-    h('div', { class: 'mpc-pl-kanji', lang: 'ja', 'aria-hidden': 'true', text: '音楽' }),
-    foot);
+    arLayer('queue'), ui.plHead, ui.list, foot);
+  ui.plKanji = h('div', { class: 'mpc-pl-kanji', lang: 'ja', 'aria-hidden': 'true', text: '音楽' });    // (renderQueue puts it in the list)
   pl.addEventListener('click', onActClick);
+  ui.qx = h('button', { class: 'mpc-x', type: 'button', tabindex: '-1', title: 'Take it out of the queue (Delete)', 'aria-label': 'Take it out of the queue' }, svg(I.close));
+  ui.list.addEventListener('pointerover', onQueueOver, { passive: true });
+  ui.list.addEventListener('pointerleave', function () { ui.qx.remove(); });
+  ui.list.addEventListener('pointerdown', onQueueDown);
+  ui.list.addEventListener('pointermove', onQueueMove);
+  ui.list.addEventListener('pointerup', onQueueUp);
+  ui.list.addEventListener('pointercancel', onQueueUp);
   ui.list.addEventListener('click', onListClick);
   ui.list.addEventListener('dblclick', onListClick);
   ui.list.addEventListener('contextmenu', onListMenu);
@@ -9138,12 +10673,28 @@ function buildPanel() {
   var wrap = h('div', { id: 'mp-panel-wrap', class: 'mp-ui', 'data-open': '0' });
   var panel = h('div', { class: 'mp-panel', role: 'dialog', 'aria-label': 'Themes and settings' });
 
-  panel.appendChild(h('div', { class: 'mp-panel-head' },
-    h('span', { class: 'mp-panel-title', text: 'THEMES' }), jp('テーマ', 'mp-panel-title-jp'),
+  // two pages, each behind its tab: the themes, and everything that can be set
+  ui.panelTabs = [['themes', 'THEMES', 'テーマ'], ['settings', 'SETTINGS', '設定']].map(function (x) {
+    return h('button', { class: 'mp-tab', type: 'button', role: 'tab', 'data-tab': x[0], id: 'mp-tab-' + x[0], 'aria-controls': 'mp-page-' + x[0] },
+      h('span', { class: 'mp-panel-title', text: x[1] }), jp(x[2], 'mp-panel-title-jp'));
+  });
+  var tabs = h('div', { class: 'mp-tabs', role: 'tablist', 'aria-label': 'Themes and settings' }, ui.panelTabs[0], ui.panelTabs[1]);
+  tabs.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    panelTab(S.panelTab === 'themes' ? 'settings' : 'themes');
+    ui.panelTabs[S.panelTab === 'themes' ? 0 : 1].focus();
+  });
+  panel.appendChild(h('div', { class: 'mp-panel-head' }, tabs,
     h('span', { class: 'mp-grip' }),
     h('button', { class: 'mp-key mp-x', 'data-act': 'closepanel', type: 'button', title: 'Close', 'aria-label': 'Close' }, svg(I.close))));
 
-  var body = h('div', { class: 'mp-panel-body' });
+  ui.panelBody = h('div', { class: 'mp-panel-body' });
+  var body = h('div', { class: 'mp-page', role: 'tabpanel', id: 'mp-page-themes', 'aria-labelledby': 'mp-tab-themes' });
+  var setup = h('div', { class: 'mp-page', role: 'tabpanel', id: 'mp-page-settings', 'aria-labelledby': 'mp-tab-settings' });
+  ui.panelPages = { themes: body, settings: setup };
+  ui.panelBody.appendChild(body);
+  ui.panelBody.appendChild(setup);
   var grid = h('div', { class: 'mp-themes' });
   THEMES.forEach(function (t) { grid.appendChild(swatchFor(t)); });
   // the one that takes its colours from the cover of the song playing
@@ -9178,6 +10729,8 @@ function buildPanel() {
   body.appendChild(ui.userMsg);
   body.appendChild(ui.userFile);
 
+  // ---- the other page: the settings ----
+  body = setup;
   body.appendChild(h('div', { class: 'mp-panel-sub' }, h('span', { text: 'INTERFACE' }), jp('画面'), h('span', { class: 'mp-grip' })));   // "screen"
   // (V1 or V2, the layout itself: the last switch, at the bottom)
   body.appendChild(h('button', { class: 'mp-opt', 'data-opt': 'cxBoot', type: 'button', role: 'switch', 'aria-checked': 'false' },
@@ -9232,16 +10785,34 @@ function buildPanel() {
   body.appendChild(away);
   body.appendChild(buildEq());              // (Mac: data-mp-caps has "eq")
 
-  body.appendChild(h('div', { class: 'mp-hint' },
-    h('span', { class: 'mp-kbd', text: 'Ctrl+M' }), h('span', { text: ' compact / full    ' }),
-    h('span', { class: 'mp-kbd', text: '/' }), h('span', { text: ' search    ' }),
-    h('span', { class: 'mp-kbd', text: 'Space' }), h('span', { text: ' play / pause    ' }),
-    h('span', { class: 'mp-kbd', text: 'Backspace' }), h('span', { text: ' back    ' }),
-    h('span', { class: 'mp-kbd', text: 'G' }), h('span', { text: ' visualizer    ' }),
-    h('span', { class: 'mp-kbd', text: 'L' }), h('span', { text: ' lyrics    ' }),
-    h('span', { class: 'mp-kbd', text: 'Q' }), h('span', { text: ' queue    ' }),
-    h('span', { class: 'mp-kbd', text: '[ ]' }), h('span', { text: ' change effect    ' }),
-    h('span', { class: 'mp-kbd', text: 'F' }), h('span', { text: ' visualizer fills the window' })));
+  // ---- what the keys do (see onKey) ----
+  body.appendChild(h('div', { class: 'mp-panel-sub' }, h('span', { text: 'KEYS' }), jp('キー操作'), h('span', { class: 'mp-grip' })));   // "working the keys"
+  var keys = h('div', { class: 'mp-keys' }), mac = HOST_KIND === 'mac';
+  [
+    ['Space', 'play / pause'],
+    ['Z X C V B', 'previous, play, pause, stop, next'],
+    ['← →', '5 seconds back / on'],
+    ['M', 'sound off / on'],
+    ['↑ ↓', 'go through the songs (compact: volume)'],
+    ['Enter', 'play the song chosen'],
+    ['Shift+F10', 'its menu (or right-click it)'],
+    ['Delete', 'take the song chosen out of the queue'],
+    [mac ? 'Option+↑ Option+↓' : 'Alt+↑ Alt+↓', 'move it, or a playlist'],
+    ['/', 'search'],
+    [mac ? 'Cmd+F' : 'Ctrl+F', 'filter the list on screen'],
+    ['Backspace', 'back'],
+    ['Ctrl+M', 'compact / full'],
+    ['G L Q', 'visualizer, lyrics, queue'],
+    ['[ ]', 'another effect'],
+    ['F', 'the visualizer fills the window'],
+    ['F1 ... F8', 'the keys down the left side (V2)' + (mac ? '; with fn' : '')],
+    ['Esc', 'close what is open']
+  ].forEach(function (x) {
+    var caps = h('span', { class: 'mp-kbds' });
+    x[0].split(' ').forEach(function (k) { caps.appendChild(k === '...' ? document.createTextNode('-') : h('span', { class: 'mp-kbd', text: k })); });
+    keys.appendChild(h('div', { class: 'mp-keyrow' }, caps, h('span', { text: x[1] })));
+  });
+  body.appendChild(keys);
 
   // ---- the version: V2 is the terminal (音響端末), V1 the classic layout, with
   //      the cyberpunk themes dressing it (CP_THEMES) ----
@@ -9250,11 +10821,13 @@ function buildPanel() {
   v1Text.appendChild(document.createTextNode('The classic layout, with the cyberpunk themes (Terminal, VFD, Hazard, Neon Noir). Off: V2, the terminal'));
   body.appendChild(h('button', { class: 'mp-opt', 'data-opt': 'v1', type: 'button', role: 'switch', 'aria-checked': 'false' },
     v1Text, h('span', { class: 'mp-switch' }, h('i', { class: 'mp-led' }))));
-  panel.appendChild(body);
+  panel.appendChild(ui.panelBody);
 
   wrap.appendChild(panel);
   wrap.addEventListener('click', function (e) {
     if (e.target === wrap) { closePanel(); return; }
+    var tab = e.target.closest('[data-tab]');
+    if (tab) { panelTab(tab.getAttribute('data-tab')); return; }
     var sw = e.target.closest('[data-theme]');
     if (sw) { setTheme(sw.getAttribute('data-theme')); return; }
     var opt = e.target.closest('[data-opt]');
@@ -9290,6 +10863,7 @@ function buildPanel() {
     onActClick(e);
   });
   ui.panelWrap = wrap;
+  panelTab('themes');
   renderUserThemes();
   return wrap;
 }
@@ -9448,14 +11022,43 @@ function syncPanel() {
   eqSync();
 }
 
+// themes | settings
+function panelTab(k) {
+  S.panelTab = k;
+  ui.panelTabs.forEach(function (b) {
+    var on = b.getAttribute('data-tab') === k;
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
+  });
+  for (var x in ui.panelPages) ui.panelPages[x].hidden = x !== k;
+  ui.panelBody.scrollTop = 0;
+}
+// It opens on the themes, with the one in use in sight.
 function openPanel() {
   if (!ui.panelWrap || USER.draft) return;             // (a theme is being edited: SAVE or CANCEL first)
+  var was = S.panelOpen, now, a, b;
   S.panelOpen = true;
+  if (!was) panelTab('themes');
   syncPanel();
   ui.panelWrap.setAttribute('data-open', '1');
+  if (!was) ui.panelBody.scrollTop = 0;                // (a hidden box keeps where it was scrolled to)
+  now = !was && ui.panelPages.themes.querySelector('.mp-swatch[aria-pressed="true"]');
+  if (now) {
+    a = now.getBoundingClientRect();
+    b = ui.panelBody.getBoundingClientRect();
+    if (a.bottom > b.bottom) ui.panelBody.scrollTop += a.bottom - b.bottom + b.height / 3;
+  }
+  if (!was && byKey()) {
+    S.panelFrom = ui.panelWrap.ownerDocument.activeElement;
+    ui.panelTabs[0].focus();
+  }
 }
 function closePanel() {
   if (!ui.panelWrap) return;
+  var from = S.panelFrom, doc = ui.panelWrap.ownerDocument;
+  // (the keyboard goes back to where it was)
+  if (S.panelOpen && ui.panelWrap.contains(doc.activeElement)) { if (from && from.isConnected && from !== doc.body) from.focus(); else doc.activeElement.blur(); }
+  S.panelFrom = null;
   S.panelOpen = false;
   ui.panelWrap.setAttribute('data-open', '0');
 }
@@ -9492,6 +11095,9 @@ function buildUi() {
   ui.root.appendChild(ui.menu);
   ui.root.appendChild(buildSuggest());
   // the engine's own right-click menu (Back, Reload, Inspect ...) has no place in the player
+  ui.root.addEventListener('pointerover', onTip, { passive: true });
+  // (a click elsewhere: Delete and the arrows are no longer the queue's)
+  ui.root.addEventListener('pointerdown', function (e) { if (!ui.list.contains(e.target) && !ui.menu.contains(e.target)) QV.on = false; }, { passive: true });
   ui.root.addEventListener('contextmenu', function (e) {
     var t = e.target, tag = (t && t.tagName) || '';
     if (tag !== 'INPUT' && tag !== 'TEXTAREA') e.preventDefault();
@@ -9585,9 +11191,23 @@ function moveSel(delta) {
   return true;
 }
 
+// One of the function keys, F1 to F8: what the key of that name on the
+// terminal's rail does (the classic layout has no rail; the keys work there
+// too, but for F1: folding the library away is the terminal's own). F6, F7
+// and F8 also lead back from where they went.
+function fnKey(n) {
+  if (n === 6) { if (S.panelOpen) closePanel(); else openPanel(); return; }
+  if (n === 7) { setMode(S.mode === 'apple' ? 'full' : 'apple'); return; }
+  if (n === 8) { setMode(S.mode === 'full' ? 'compact' : 'full'); return; }
+  if (S.mode === 'apple' || S.panelOpen) return;
+  if (n === 1) { if (S.mode === 'full') cxLib(); }
+  else ACT[['lyr', 'viz', 'pl', 'vizbig'][n - 2]]();
+}
 function onKey(e) {
   var typing = false, t = e.target, tag = (t && t.tagName) || '';
+  S.keyAt = performance.now();
   if (ui.cxBoot) cxBootEnd(false);        // (any key skips the terminal's start-up sequence)
+  B.place = null;                         // (and lets go of a list held at its old place: takePlace)
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) typing = true;
 
   if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.key === 'm' || e.key === 'M')) {
@@ -9596,12 +11216,20 @@ function onKey(e) {
     return;
   }
   if (e.key === 'Escape') {
+    if (QDRAG && QDRAG.on) { e.preventDefault(); e.stopImmediatePropagation(); onQueueUp(null); return; }
     if (menuOpen()) { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(); return; }
     if (S.panelOpen) { e.preventDefault(); e.stopImmediatePropagation(); closePanel(); return; }
     if (ui.vzMenu && !ui.vzMenu.hidden) { e.preventDefault(); e.stopImmediatePropagation(); vzMenu(false); return; }
     if (ui.cxEqp && !ui.cxEqp.hidden) { e.preventDefault(); e.stopImmediatePropagation(); cxEqp(false); return; }
     if (S.vizBig) { e.preventDefault(); e.stopImmediatePropagation(); setVizBig(false); return; }
+    if (FIT.peek) { e.preventDefault(); e.stopImmediatePropagation(); fitPeek(''); return; }
     if (SG.open && S.mode !== 'apple') { e.preventDefault(); e.stopImmediatePropagation(); sgClose(); return; }
+    if (S.mode === 'full' && t === ui.bFind) {
+      if (e.isComposing) return;           // (that one is for the Japanese keyboard)
+      e.preventDefault(); e.stopImmediatePropagation();
+      closeFind();
+      return;
+    }
     if (S.mode === 'full' && t === ui.search) {
       e.preventDefault(); e.stopImmediatePropagation();
       ui.search.value = '';
@@ -9610,12 +11238,34 @@ function onKey(e) {
       return;
     }
   }
+  // (on what the filter found: Esc brings the whole list back)
+  if (e.key === 'Escape' && !typing && !S.panelOpen && canFind() && typeof B.view.find === 'string') { e.preventDefault(); e.stopImmediatePropagation(); closeFind(); return; }
+  if (menuKeys(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  // F1 to F8 are the keys down the terminal's left side, also while something
+  // is being typed. They never reach the browser: its own F5 would load the
+  // page again, and that stops the music.
+  if (/^F[1-8]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!e.repeat) fnKey(+e.key.charAt(1));
+    return;
+  }
   if (S.mode === 'apple' || S.panelOpen) {
     // (what is typed into the settings panel's own box stays there)
     if (S.panelOpen && typing && ui.panelWrap && ui.panelWrap.contains(t)) e.stopPropagation();
     return;
   }
 
+  // Ctrl/Cmd+F: filter the list on screen (where there is none, and with /: the search)
+  if ((!typing || t === ui.search || t === ui.bFind) && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F') && canFind()) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    openFind();
+    return;
+  }
+  if (t === ui.bFind && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'Enter' || e.key === 'ArrowDown')) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    findDown();
+    return;
+  }
   // search shortcuts (full face)
   if (S.mode === 'full' && !typing &&
       ((e.key === '/' && !e.ctrlKey && !e.altKey) || ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')))) {
@@ -9626,11 +11276,13 @@ function onKey(e) {
   }
   if (typing) {
     // keep Apple's own page shortcuts away from what is typed into our own boxes
-    if (t === ui.search || (ui.menu && ui.menu.contains(t)) || (ui.editor && ui.editor.contains(t))) e.stopPropagation();
+    if (t === ui.search || t === ui.bFind || (ui.menu && ui.menu.contains(t)) || (ui.editor && ui.editor.contains(t))) e.stopPropagation();
     return;
   }
   // the editor's framer has keys of its own (arrows move the picture, + and - zoom)
   if (t && t === ui.edFrame) return;
+  // a song chosen in the queue: Delete takes it out, the arrows go on from it, with Alt they move it
+  if (queueKey(e)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   // Alt + Up / Down on a playlist in the library panel: move it up or down
   if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && t && ui.navPls && t.parentNode === ui.navPls) {
     e.preventDefault(); e.stopImmediatePropagation();
@@ -9646,7 +11298,25 @@ function onKey(e) {
   }
   if (e.ctrlKey || e.altKey || e.metaKey) return;
 
-  var onControl = t && t.closest && t.closest('button, .mp-slider');
+  var onControl = t && t.closest && t.closest('button, .mp-slider, [data-act][tabindex]');
+  // (a key that is no button of the browser's own: the small display under the clock)
+  if ((e.key === ' ' || e.key === 'Enter') && onControl && onControl.matches('[data-act]:not(button)')) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    onControl.click();
+    return;
+  }
+  // the menu of the song chosen in the list (or of the one the focus is on)
+  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    var chosen = ui.root.querySelector('.mpr[data-sel="1"]:not([style*="none"]) [data-row="menu"]'), qrow = QV.on && panelOn('pl') ? ui.list.querySelector('.mpc-row[data-sel="1"]') : null, qb;
+    if (qrow) {
+      qb = qrow.getBoundingClientRect();
+      e.preventDefault(); e.stopImmediatePropagation();
+      onListMenu({ target: qrow, clientX: qb.left + 40, clientY: qb.bottom, preventDefault: function () {} });
+      return;
+    }
+    if (chosen && S.mode === 'full') { e.preventDefault(); e.stopImmediatePropagation(); chosen.click(); }
+    return;
+  }
   var handled = true;
   switch (e.key) {
     case ' ':          if (onControl) return; togglePlay(); break;
@@ -9674,12 +11344,13 @@ function onKey(e) {
     case 'c': case 'C': togglePlay(); break;
     case 'v': case 'V': ACT.stop(); break;
     case 'b': case 'B': ACT.next(); break;
+    case 'm': case 'M': ACT.mute(); break;
     case 'g': case 'G': ACT.viz(); break;
     case 'l': case 'L': ACT.lyr(); break;
     case 'q': case 'Q': ACT.pl(); break;
     case 'f': case 'F': ACT.vizbig(); break;
-    case '[': if (S.showViz) vzStep(-1); else handled = false; break;
-    case ']': if (S.showViz) vzStep(1); else handled = false; break;
+    case '[': if (panelOn('viz')) vzStep(-1); else handled = false; break;
+    case ']': if (panelOn('viz')) vzStep(1); else handled = false; break;
     default: handled = false;
   }
   if (handled) { e.preventDefault(); e.stopImmediatePropagation(); }
@@ -9724,7 +11395,7 @@ whenBody(function () {
   placeControls();
   renderNavPlaylists();
   // (a page loaded again to get the music back shows what the one before it showed)
-  B.view = (RC.note && RC.note.view) || { kind: 'recent' };
+  B.view = (RC.note && RC.note.view) || lastView();
   renderView();
   refreshAll();
   hookMusic();
@@ -9739,7 +11410,10 @@ whenBody(function () {
   // Apple's player never came up (no network when the app started, say):
   // load the page again once the network is back, or every so often, at most
   // three times in a row
-  window.addEventListener('online', function () { if (!S.music) location.reload(); });
+  window.addEventListener('online', function () {
+    if (!S.music) location.reload();
+    else if (B.failed === B.token) setTimeout(function () { if (B.failed === B.token) renderView(); }, 1500);      // (the network says so a little early)
+  });
   setTimeout(function retry() {
     if (S.music) { try { sessionStorage.removeItem('mp.reloads'); } catch (e) {} return; }
     var n = 0;
@@ -9756,9 +11430,12 @@ whenBody(function () {
 
   var resizeTimer = 0;
   window.addEventListener('resize', function () {
+    editMini();
+    fitRoom();                                              // (at once: the list keeps its room while the window is dragged)
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(relayout, 120);
   });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitRoom(); heroFit(); });
   // back on screen (un-minimised, uncovered): pick the moving parts up again
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) { kickViz(); vzKick(); lyKick(); }
@@ -9772,6 +11449,7 @@ whenBody(function () {
     keepAttached();
     rcWatch();
     if (deckShown()) { refreshState(); refreshTime(); vzKick(); lyRefresh(); lyKick(); cxSecond(); }
+    if (S.mode === 'full' && fitSig() !== FIT.sig) fitRoom();
   }, 1000);
 });
 
@@ -9785,7 +11463,7 @@ window.__mp = {
     font: editFontPicked, noFont: editNoFont, file: skinFile, importSkin: importSkin, remove: deleteTheme, fileName: fileNameFor },
   cover: COVER, coverPalette: coverPalette, nowPlaying: NP, hostMessage: onHostMessage,
   recover: RC, playbackError: onPlaybackError, recoverNote: rcNote, recoverWatch: rcWatch, recoverStreak: rcStreak, recoverAsked: rcAsked,
-  startQueue: startQueue, jumpTo: jumpTo, itemIs: itemIs, placeOf: placeOf, starting: starting, recoverTick: rcTick, renderQueue: renderQueue,
+  bindMusic: bindMusic, startQueue: startQueue, queueMore: queueMore, jumpTo: jumpTo, itemIs: itemIs, placeOf: placeOf, starting: starting, recoverTick: rcTick, renderQueue: renderQueue,
   areas: AREAS, areaPhoto: areaPhoto, areaLayers: function () { return ui.ar; }, viewOf: viewOf, areaBox: areaBox, framer: { at: frameAt, zoom: frameZoom },
   tempo: TEMPO, tempoOf: tempoOf, tempoAnalyse: tempoAnalyse, tempoDecode: tempoDecode, tempoMono: tempoMono,
   net: NET, netGet: netGet, songInfo: songInfo, songsByIsrc: songsByIsrc, songs: SONGS,

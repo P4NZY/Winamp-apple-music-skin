@@ -64,8 +64,8 @@ like; drag its edge to resize it.
 - LIBRARY on the small player (or closing it, or its "back to tab" button)
   brings the full player back.
 - The pin key on the small player switches the floating off and on again
-  (it is the "Keep on top" setting under THEMES). With it off, the compact
-  player is the browser window made small, as before.
+  (it is the "Keep on top" setting: THEMES, then the SETTINGS tab). With it
+  off, the compact player is the browser window made small, as before.
 - Needs Chrome, Edge or Brave 116 or later (2023 on). The browser only opens
   such a window right after a click or a key press, so when "Shrink to the
   compact player when music starts" kicks in a while after your click, the
@@ -100,12 +100,44 @@ WHAT IS DIFFERENT FROM THE PC
   your phone and your PC too.
 
 
+KEYS
+----
+F1 to F8       the keys down the left side of the terminal: library, lyrics,
+               visualizer, queue, visualizer fills the window, themes and
+               settings, Apple Music's pages, compact player. On a Mac hold fn
+               as well, unless F1 to F8 are set to work as function keys
+               (System Settings, Keyboard).
+Ctrl + M       compact / full player
+/              search
+Cmd + F        filter the list on screen
+Space          play / pause
+Z X C V B      previous, play, play / pause, stop, next (as in Winamp)
+left, right    5 seconds back / forward
+M              sound off / on
+Backspace      back
+Shift + F10    the menu of the selected song (or right-click it)
+Delete         take the selected song out of the queue
+Option + up,   move the selected song in the queue, or a playlist
+  down
+G  L  Q        visualizer, lyrics, queue
+[ and ]        the previous / next effect
+F              the visualizer fills the window
+Esc            closes what is open
+
+
 UPDATING
 --------
 Copy the newer "Music Player for Mac" folder over this one and run install.sh
 again (step 3). If the player is open, install.sh closes it first, and opens
-it again at the end. Your sign-in and settings stay. If Chrome asks you to
+it again at the end. Your sign-in, your settings and the themes you made
+stay: they are kept in the player's own profile, not in this folder. To be
+safe, install.sh first puts a spare copy of them in
+~/Library/Application Support/Music Player/Theme backups (the newest three
+are kept, each with a note on how to put it back). If Chrome asks you to
 switch the extension on again, repeat step 4.
+The player stays in the browser it has been running in, also when another one
+has been installed since: your sign-in and your themes are in that browser's
+profile.
 Coming from a version before this one (before November 2026)? Sign in to
 Apple Music once more, in the Music Player window: until now a mix-up of two
 names on the Mac's disk kept the player from getting a profile of its own,
