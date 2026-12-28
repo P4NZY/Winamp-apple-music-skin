@@ -18,7 +18,8 @@
 #      open as long as the player is, so the Dock shows the dot under it
 #   4. opens it
 # Run it again after getting a newer version of this folder: it replaces the
-# old files and keeps your sign-in and settings.
+# old files and keeps your sign-in, your settings and the themes you made (it
+# puts a spare copy of those in "Theme backups" first).
 # =============================================================================
 set -e
 
@@ -70,6 +71,39 @@ if [ -n "$OPEN_PIDS" ]; then
   for i in $(seq 1 40); do [ -z "$(player_pids)" ] && break; sleep 0.25; done
 fi
 pkill -f "$APP/Contents/MacOS/applet" 2>/dev/null || true   # (the app, if it is still open)
+
+# A spare copy of your themes and settings, before anything is replaced. They
+# live in the player's profile (the page's storage: the list of your themes
+# and the settings; its database: the themes' pictures, videos and fonts), and
+# an update does not touch them - this is only for the day something else
+# does. The newest three are kept.
+STORE="$PROFILE/Default"
+KEEP="$SUPPORT/Theme backups"
+if [ -d "$STORE/Local Storage" ]; then
+  STAMP="$(date +%Y-%m-%d-%H%M%S)"
+  if mkdir -p "$KEEP/$STAMP" 2>/dev/null && cp -R "$STORE/Local Storage" "$KEEP/$STAMP/" 2>/dev/null; then
+    if [ -d "$STORE/IndexedDB" ]; then cp -R "$STORE/IndexedDB" "$KEEP/$STAMP/" 2>/dev/null || true; fi
+    cat > "$KEEP/$STAMP/HOW TO PUT IT BACK.txt" <<BACK
+A copy of Music Player's themes and settings, made by install.sh on $STAMP
+just before it updated the player.
+
+To put it back (only if your themes or settings are gone):
+  1. Quit Music Player.
+  2. Copy the two folders next to this file, "Local Storage" and "IndexedDB",
+     into
+       $STORE
+     replacing the ones there.
+  3. Open Music Player.
+BACK
+    ls -1 "$KEEP" 2>/dev/null | grep -E '^20[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{6}$' | sort -r | tail -n +4 | while IFS= read -r old; do
+      rm -rf "$KEEP/$old"
+    done
+    say "Themes:    a spare copy of your themes and settings is in $KEEP/$STAMP"
+  else
+    rm -rf "$KEEP/$STAMP" 2>/dev/null || true
+    say "(could not make the spare copy of your themes; the update goes on, and does not touch them)"
+  fi
+fi
 
 rm -rf "$SUPPORT/extension"
 cp -R "$HERE/extension" "$SUPPORT/extension"

@@ -2116,9 +2116,27 @@ html[data-mp-mode="compact"] .mpc-pl { flex: 1 1 250px; }
   .mpp-head { letter-spacing: .14em; gap: 4px; }
   .mpp-head .mp-jp, .mpp-head .mpp-chip { display: none; }
 }
-@container (max-width: 320px) {
+@container (max-width: 340px) {
   .mpp-head [data-act="vizprev"], .mpp-head [data-act="viznext"] { display: none; }
 }
+/* narrower still: the visualizer's strip is all keys (its name goes) */
+@container (max-width: 276px) {
+  .mpp-viz .mpp-head > span:first-child { display: none; }
+}
+/* three panels side by side in a small window: the keys that have another way in go
+   (picking an effect from the list turns AUTO off, as before; the whole-window view is F5, F or a double click) */
+@container (max-width: 190px) {
+  .mpp-viz .mpp-head > .mpc-toggle { display: none; }
+}
+@container (max-width: 130px) {
+  .mpp-viz .mpp-head > [data-act="vizbig"] { display: none; }
+}
+/* Whatever the lettering and however narrow the panel, a strip keeps inside
+   it: the ridges give way first, then the name and the count are cut short.
+   The keys never move out over the panel next door. */
+.mpp-head > .mp-grip { min-width: 0; }
+.mpp-head > span:first-child, .mpp-head > .mpc-pl-count { flex: 0 1 auto; min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+.mpp-head > :is(.mp-key, .mpp-chip) { flex: none; }
 .mpp-screen {
   position: relative;
   min-height: 0;
@@ -2451,6 +2469,10 @@ html[data-mp-mode="compact"] .mpc-pl { flex: 1 1 250px; }
 }
 @container (max-width: 330px) {
   .mpc-sg-get { display: none; }
+}
+@container (max-width: 150px) {
+  .mpc-pl-total { display: none; }
+  .mpc-pl-foot { justify-content: flex-end; }
 }
 @container (max-width: 250px) {
   .mpc-sg-long { display: none; }
@@ -4162,6 +4184,70 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
   .cx-tl-k { display: none; }
   .cx-eq-adj { display: none; }
   .cx-ws-head .cx-rule ~ * { display: none; }
+}
+
+/* ---- the bar over the channel (narrow windows): the names get a fair
+   share of it (the clock used to take its full width first, leaving them a
+   sliver), and the chips stay inside their column ---- */
+@media (max-width: 859px) {
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-top { grid-template-columns: auto minmax(0, 1fr) minmax(270px, .9fr); }
+  #mp-app[data-cx="1"] .cx-np-meta .mpc-chips { max-width: 100%; }
+}
+@media (max-width: 599px) {
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-top { grid-template-columns: auto minmax(0, 1fr); }
+  /* (the top bar is as tall as its row: it stood 4px over the keys under it) */
+  html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip { height: 42px; }
+}
+
+/* ==== short windows ====
+   The widths above say how the parts are arranged; these say how tall they
+   may be when the window is low, so that the list in the middle is never
+   squeezed down to its heading. */
+/* the folded deck beside the channel: a smaller disc and clock */
+@media (min-width: 860px) and (max-height: 700px) {
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-top { gap: 5px 12px; padding-top: 8px; padding-bottom: 9px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-disc { --d: 96px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-title { font-size: 18px; -webkit-line-clamp: 1; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-clock { height: 42px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-time { font-size: 28px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-viz { height: 22px; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-ctl .mpc-transport .mp-key { height: 30px; }
+}
+/* all three panels on in that column: the visualizer and the lyrics side by side, the
+   queue under them (stacked, each was left a slit a few lines tall) */
+@media (min-width: 860px) and (max-height: 720px) {
+  html[data-mp-mode] #mp-app[data-cx="1"][data-viz="1"][data-lyr="1"][data-pl="1"] .cx-np-bay > .mpa-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+  html[data-mp-mode] #mp-app[data-cx="1"][data-viz="1"][data-lyr="1"][data-pl="1"] .cx-np-bay > .mpa-side > .mpc-pl { grid-column: 1 / -1; }
+}
+/* the bar over the channel: lower, and the panels under the channel too */
+@media (max-width: 859px) and (max-height: 660px) {
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-top { grid-template-areas: "disc names clock" "disc meta ctl"; gap: 5px 14px; padding-top: 8px; padding-bottom: 8px; }
+  .cx-np-head { display: none; }
+  .cx-disc { --d: 92px; }
+  .cx-np-title { font-size: 19px; -webkit-line-clamp: 1; }
+  #mp-app[data-cx="1"] .cx-np-meta .mpc-album { display: none; }
+  #mp-app[data-cx="1"] .cx-np-clock .mpc-clock { height: 44px; }
+  #mp-app[data-cx="1"] .cx-np-clock .mpc-time { font-size: 30px; }
+  #mp-app[data-cx="1"] .cx-np-ctl .mpc-transport .mp-key { height: 30px; }
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay { height: clamp(104px, calc(100vh - 470px), 34vh); padding-top: 6px; padding-bottom: 4px; }
+  html[data-mp-mode] #mp-app[data-cx="1"] { grid-template-rows: 46px auto minmax(0, 1fr) auto 44px; }
+}
+@media (max-width: 599px) and (max-height: 660px) {
+  html[data-mp-mode] #mp-app[data-cx="1"] { grid-template-rows: 42px 46px auto minmax(0, 1fr) auto 44px; }
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-top { grid-template-areas: "disc names" "disc clock" "ctl ctl"; gap: 5px 12px; }
+  .cx-disc { --d: 78px; }
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay { height: clamp(96px, calc(100vh - 500px), 30vh); }
+}
+/* the words down the rail are never cut off mid-word: the short form where the long one has no room, then none */
+@media (max-height: 779px), (max-width: 1059px) and (max-height: 839px) { .cx-rail-gap::before { content: "音響端末"; } }
+@media (max-height: 599px), (max-width: 1059px) and (max-height: 659px) { .cx-rail-gap::before { content: none; } }
+/* and the list's own heading takes less of it */
+@media (max-height: 600px) {
+  .mpa-browser[data-hero="1"] > * { --mpb-hero: 108px; --mpb-hero-t: 20px; --mpb-lines: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -6191,3 +6277,59 @@ html[data-aero][data-mp-mode="compact"] #mp-app:not([data-cx="1"]) .mpc-strip > 
   html[data-aero] .cx-disc { --d: 96px; }
   html[data-aero] #mp-app.mp-ui .mpc-strip > .mpc-brand { display: none; }
 }
+
+/* ---- the dock in small windows: every key stays in reach ----
+   (It does not scroll, so a key that does not fit could not be clicked at all:
+   THEMES, BROWSE and MINI were off the end of a narrow window, MINI under the
+   bottom of a short one. The tiles get smaller, then give up their names.) */
+@media (min-width: 600px) and (max-height: 719px) {
+  html[data-aero] .cx-fk { height: 50px; grid-template-rows: 36px 12px; padding-top: 0; }
+  html[data-aero] .cx-fk::before { width: 34px !important; height: 34px !important; }
+  html[data-aero] .cx-fk .mp-led { top: 15px; }
+}
+@media (min-width: 600px) and (max-height: 599px) {
+  html[data-aero] .cx-fk { height: 39px; grid-template-rows: 35px; }
+  html[data-aero] .cx-fk::after { display: none; }
+}
+@media (min-width: 600px) and (max-height: 499px) {
+  html[data-aero] .cx-fk { height: 29px; grid-template-rows: 25px; }
+  html[data-aero] .cx-fk::before { width: 24px !important; height: 24px !important; }
+  html[data-aero] .cx-fk-n { width: 14px; height: 14px; background-size: 14px 14px; }
+  html[data-aero] .cx-fk .mp-led { top: 10px; }
+}
+@media (max-width: 599px) {
+  html[data-aero][data-mp-mode] #mp-app.mp-ui .cx-rail { gap: 0; padding: 2px 4px; align-items: center; }
+  html[data-aero] .cx-fk { flex: 1 1 0; width: auto; min-width: 0; }
+  html[data-aero] .cx-fk::after { max-width: 100%; overflow: hidden; }
+  html[data-aero] .cx-rail-sep { flex: none; width: 2px; height: 30px; margin: 0 2px; background: repeating-linear-gradient(180deg, var(--ae-dot) 0 2px, transparent 2px 4px); }
+  html[data-aero] .cx-rail-gap { flex: 0 0 0; }
+}
+@media (max-width: 519px), (max-width: 599px) and (max-height: 660px) {
+  html[data-aero][data-mp-mode] #mp-app[data-cx="1"] { grid-template-rows: 48px 50px auto minmax(0, 1fr) auto 56px; }
+  html[data-aero] .cx-fk { height: 42px; grid-template-rows: 38px; padding-top: 0; }
+  html[data-aero] .cx-fk::after { display: none; }
+  html[data-aero] .cx-fk::before { width: 34px !important; height: 34px !important; }
+  html[data-aero] .cx-fk .mp-led { top: 2px; left: 1px; }
+}
+@media (max-width: 399px) {
+  html[data-aero] .cx-fk::before { width: 30px !important; height: 30px !important; }
+  html[data-aero] .cx-fk-n { width: 24px; height: 24px; background-size: 28px 28px; }
+}
+/* ---- short windows: less of the frame and a smaller disc, so the list keeps some room ---- */
+@media (max-width: 859px) and (max-height: 660px) {
+  html[data-aero][data-mp-mode] #mp-app[data-cx="1"] { gap: 6px; padding: 6px 8px 8px 6px; }
+  html[data-aero] .cx-disc { --d: 92px; }
+}
+@media (max-width: 599px) and (max-height: 660px) {
+  html[data-aero] .cx-disc { --d: 78px; }
+}
+/* (the dock takes 78px of a narrow window: a smaller disc leaves the names more of what is left) */
+@media (min-width: 600px) and (max-width: 719px) {
+  html[data-aero] .cx-disc { --d: 92px; }
+}
+/* PLAYLISTS with its RESET key showing: the dotted rule makes way, so the key keeps
+   inside the library's column (and if it still cannot, the name is cut, not the column's edge) */
+html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) { gap: 6px; }
+html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) > :is(.mp-grip, .cx-rule) { display: none; }
+html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) > .mpa-pl-reset { margin-left: auto; }
+html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec > span:first-child { min-width: 0; overflow-x: clip; }

@@ -264,7 +264,7 @@ var sheet = null;
 // photos once read from storage, and the one being edited.
 // (edArea: which part of the player the editor's picture controls are for;
 // draftKeysWas: the pictures the theme being edited had when it was opened.)
-var USER = { list: [], photos: {}, fonts: {}, dbP: null, draft: null, draftKeysWas: [], draftFontWas: '', edArea: 'app', measuring: {}, armTimer: 0, msgTimer: 0 };
+var USER = { list: [], unread: [], photos: {}, fonts: {}, dbP: null, draft: null, draftKeysWas: [], draftFontWas: '', edArea: 'app', measuring: {}, armTimer: 0, msgTimer: 0 };
 
 // The "Album cover" theme: its colours are worked out from the cover of the
 // song that is playing, and glide from one song's to the next (see "The cover").
@@ -420,7 +420,8 @@ function retheme() {
 //     colour lies over it, blur, how see-through the displays are)
 //
 //   the list      the page's storage, mp.userThemes (small: colours, settings
-//                 and a thumbnail of the picture)
+//                 and a thumbnail of the picture), with a spare copy beside
+//                 the files (see saveUserThemes)
 //   the files     a little database of their own, IndexedDB "mp-skins": the
 //                 pictures, videos and fonts (too big for the other storage)
 //   on the move   one .mpskin file per theme: plain JSON with the picture and
@@ -607,19 +608,52 @@ function freeName(name) {
   return out;
 }
 function saveUserThemes() {
-  return store.set('userThemes', USER.list.map(function (t) {
+  var list = USER.list.map(function (t) {
     var o = { id: t.id, name: t.name };
     COLOURS.forEach(function (c) { o[c[0]] = t[c[0]]; });
     if (t.photo) o.photo = t.photo;
     if (t.areas) o.areas = t.areas;
     if (t.font) o.font = t.font;
     return o;
-  }));
+  }).concat(USER.unread);
+  spareThemes(list);
+  return store.set('userThemes', list);
+}
+// The list is kept twice: in the page's storage, and a spare beside the photos
+// (the page's storage is shared with Apple Music's own pages, which may empty
+// it; the photos' database is this player's alone). At the start the spare is
+// what is read when the page's storage has no list at all. An entry that this
+// version cannot read is not shown, but it stays in the list as it was: it is
+// never dropped because of an update.
+var SPARE_LIST = '!themes';
+function spareThemes(list) {
+  try { photoPut(SPARE_LIST, JSON.stringify(list)).then(null, function () {}); } catch (e) {}
+}
+function readThemes(saved) {
+  var i, t;
+  for (i = 0; i < saved.length; i++) {
+    t = USER.list.length < 80 ? cleanTheme(saved[i], true) : null;
+    if (t) USER.list.push(t); else if (saved[i] && typeof saved[i] === 'object' && USER.unread.length < 80) USER.unread.push(saved[i]);
+  }
 }
 (function () {
-  var saved = store.get('userThemes', []), i, t;
-  if (!Array.isArray(saved)) return;
-  for (i = 0; i < saved.length && USER.list.length < 80; i++) { t = cleanTheme(saved[i], true); if (t) USER.list.push(t); }
+  var saved = store.get('userThemes', null);
+  if (Array.isArray(saved)) {
+    readThemes(saved);
+    if (saved.length) spareThemes(saved);
+    return;
+  }
+  setTimeout(function () {
+    photoGet(SPARE_LIST).then(function (text) {
+      var list = null;
+      try { list = JSON.parse(text); } catch (e) {}
+      if (!Array.isArray(list) || !list.length || USER.list.length) return;
+      readThemes(list);
+      store.set('userThemes', list);
+      dlog('themes: the list was gone from the page storage; ' + USER.list.length + ' put back from the spare');
+      try { renderUserThemes(); if (userTheme(S.theme)) retheme(); } catch (e) {}
+    }).then(null, function () {});
+  }, 0);
 })();
 
 // ---- the photos: kept in IndexedDB, shown through a blob: address ----
@@ -4076,49 +4110,78 @@ var EFFECTS = [
     '}'
   ] },
 
-  // Pieces of coloured glass tumbling between six mirrors. Each piece lights
-  // up with its own band of the music; with nothing playing they keep turning.
+  // A ride down a three-sided hall of mirrors that never ends. Its walls are
+  // ribs carved in rainbow stripes, with jewels set in the rings; the same
+  // tracery runs again, smaller, along the top of every rib, and a second
+  // wall shows far behind. The colours pass through three moods (the whole
+  // spectrum, embers, jade). The music drives the ride: the low end pushes
+  // it on, each stripe and jewel lights with its own band, and a beat sends
+  // a pulse out along the ribs. With nothing playing it glides on, lights low.
   { id: 'kaleido', name: 'Kaleidoscope', jp: '万華鏡', src: [
-    'vec3 glass(vec2 g, float t, float lift){',
-    '  vec2 id = floor(g), f = fract(g), who = vec2(0.0);',
-    '  float d1 = 8.0, d2 = 8.0;',
-    '  for (int j = -1; j <= 1; j++) {',
-    '    for (int i = -1; i <= 1; i++) {',
-    '      vec2 o = vec2(float(i), float(j));',
-    '      vec2 h = hash22(id + o + 0.5);',
-    '      vec2 at = o + 0.5 + 0.38 * sin(t * (0.5 + h.yx) + TAU * h) - f;',
-    '      float d = dot(at, at);',
-    '      if (d < d1) { d2 = d1; d1 = d; who = id + o; } else if (d < d2) { d2 = d; }',
-    '    }',
-    '  }',
-    '  d1 = sqrt(d1); d2 = sqrt(d2);',
-    '  float edge = d2 - d1;',
-    '  vec2 h = hash22(who + 7.3);',
-    '  vec3 ink = pal(h.x + 0.03 * t);',
-    '  ink = mix(ink * ink, ink, 0.4) * 1.2;                                   // deeper: jewel colours',
-    '  ink = mix(ink, vec3(1.0, 0.96, 0.88), step(0.88, h.y) * 0.8);            // a few clear pieces',
-    '  ink *= step(0.14, h.y);                                                 // and a few gaps',
-    '  float band = spec(0.04 + 0.8 * fract(h.x * 7.0 + h.y * 3.0));',
-    '  float body = smoothstep(0.012, 0.075, edge);                            // dark lines between the pieces',
-    '  float facet = 0.6 + 0.4 * smoothstep(0.0, 0.5, edge) + 0.22 * smoothstep(0.4, 0.0, d1);',
-    '  return ink * body * facet * (lift + 0.7 * band);',
+    '// one stripe: a turn of the spectrum between dark edges, in the colours of the hour (w: prism, ember, jade)',
+    'vec3 stripe(float x, vec3 w){',
+    '  vec3 a = clamp(1.4 - abs(4.4 * x - vec3(1.1, 2.2, 3.3)), 0.0, 1.0);          // red, yellow, green, blue',
+    '  a = a * a * (3.0 - 2.0 * a);',
+    '  vec3 ember = min(vec3(a.r + a.g + 0.85 * a.b, 0.62 * a.g + 0.1 * a.r + 0.3 * a.r * a.g, 0.7 * a.b), 1.0);',
+    '  vec3 jade = vec3(0.55 * a.b + 0.25 * a.r, 0.75 * a.g + 0.3 * a.r + 0.1 * a.b, 0.6 * a.b + 0.2 * a.g) * 0.85;',
+    '  return (a * w.x + ember * w.y + jade * w.z) * smoothstep(0.0, 0.10, x) * smoothstep(1.0, 0.90, x);',
+    '}',
+    '// A wall of the hall, tile by tile: a frame round each tile and an eight-sided ring in it.',
+    '// x = how high the ribs stand, y = how far from them, z = how far out from the middle of the tile, w = which tile',
+    'vec4 wall(vec2 z, float k){',
+    '  vec2 q = abs(fract(z) - 0.5);',
+    '  if (q.x < q.y) q = q.yx;',
+    '  float oct = max(q.x, (q.x + q.y) * 0.7071);',
+    '  float d = min(abs(oct - 0.27 - k), 0.5 - q.x);',
+    '  return vec4(max(1.0 - d / 0.15, 0.0), d, oct / (0.12 + k), hash21(floor(z) + 3.7));',
+    '}',
+    '// the picture -> the three walls of the hall: x across a wall (mirrored at its middle), y how far down the hall',
+    'vec2 hall(vec2 p){',
+    '  float a = atan(p.x, p.y), s = PI / 3.0;',
+    '  float b = mod(a + s, 2.0 * s) - s;',
+    '  return vec2(abs(tan(b)) / tan(s) * 1.5, log(length(p) * cos(b) + 0.08) * 0.6);',
     '}',
     'vec3 fx(vec2 uv, vec2 p){',
-    '  float t = uTime * 0.08 + uFlow * 0.20;                                  // turns slowly; the music turns it faster',
-    '  float sector = TAU / 6.0;',
-    '  vec2 z = p * (1.0 - 0.05 * uBass - 0.03 * uBeat);',
-    '  float r = length(z), a = atan(z.y, z.x) + 0.06 * uTime + 0.4 * sin(uTime * 0.13);',
-    '  a = abs(mod(a, sector) - 0.5 * sector);                                 // the mirrors',
-    '  vec2 q = r * vec2(cos(a), sin(a));',
-    '  vec2 g = rot(0.35 * t) * q * 2.6 + vec2(1.3 * sin(t * 0.61), 1.1 * cos(t * 0.47)) + vec2(0.4 * t, uSeed);',
-    '  vec3 c = glass(g, t * 2.0, 0.62);',
-    '  vec2 g2 = rot(1.0 - 0.5 * t) * q * 5.8 + vec2(-0.7 * t, 0.9 * sin(t * 0.8)) + 31.7;',
-    '  vec3 fine = glass(g2, t * 3.0, 0.55);',
-    '  c = mix(c, c * fine * 2.2 + fine * 0.08, 0.5);                           // a second, finer plate of glass in front',
-    '  c *= (1.0 + 0.22 * uBeat) * (1.1 - 0.22 * r);',
-    '  c += pal(uTime * 0.07) * (0.10 + 0.5 * uBeat) * exp(-r * r * 40.0);',
-    '  c = mix(c, prev(toUv(rot(0.01) * p * 0.985)), 0.28);                     // a soft glow that drifts outwards',
-    '  return c;',
+    '  float tm = uTime * 0.05 + uFlow * 0.06;                                         // the ride: on and on, faster when the music pushes',
+    '  vec2 q = rot(0.25 * sin(uTime * 0.05) + 0.1 * tm) * p * (1.0 - 0.06 * uBass - 0.03 * uBeat);',
+    '  float e = 2.0 / uRes.y, k = 0.04 * sin(tm * 0.7);',
+    '  vec2 dz = vec2(0.0, -tm), hq = hall(q);',
+    '  vec4 w0 = wall(hq + dz, k);',
+    '  float h = w0.x, hx = wall(hall(q + vec2(e, 0.0)) + dz, k).x, hy = wall(hall(q + vec2(0.0, e)) + dz, k).x;',
+    '  vec2 g = vec2(hx - h, hy - h) / e;                                             // which way the rib slopes here',
+    '  float m = mod(uTime / 36.0 + uSeed, 3.0);',
+    '  vec3 mood = smoothstep(0.65, 0.35, abs(mod(m - vec3(0.0, 1.0, 2.0) + 1.5, 3.0) - 1.5));',
+    '  // the ribs: stripes that follow their shape, each lit by its own band of the music',
+    '  float F = 2.4, x = h * F + 0.6 * tm + 0.12 * uBeat;',
+    '  float fade = sat(1.0 / (length(g) * F * e * 3.2 + 0.0001));                    // stripes too fine to draw melt into one colour',
+    '  vec3 c = mix(stripe(0.4, mood) * 0.5, stripe(fract(x), mood), fade);',
+    '  c *= 0.85 + 0.7 * spec(0.05 + 0.8 * fract(floor(x) * 0.37));',
+    '  vec3 nrm = normalize(vec3(-g * 0.03, 1.0));',
+    '  c *= 0.7 + 0.5 * max(dot(nrm, normalize(vec3(0.4, 0.5, 0.75))), 0.0);',
+    '  c *= (0.4 + 0.8 * pow(h, 0.6)) * (0.8 + 0.3 * sin(hq.y * 9.0 - uTime * 0.8 - 3.0 * tm));   // round ribs, and light running down the hall',
+    '  c += pow(max(dot(nrm, normalize(vec3(0.2, 0.4, 1.0))), 0.0), 24.0) * 0.25;',
+    '  // along the top of each rib runs the same tracery again, four times smaller',
+    '  vec4 w1 = wall((hq + dz) * 4.0 + 0.5, 0.0);',
+    '  float fade1 = sat(1.0 / (length(g) * 6.0 * e * 3.2 + 0.0001));',
+    '  vec3 inlay = stripe(fract(w1.x * 1.5 + 0.5 - 0.6 * tm), mood) * smoothstep(0.05, 0.3, w1.x) * 1.15;',
+    '  c = mix(c, mix(stripe(0.4, mood) * 0.45, inlay, fade1), smoothstep(0.74, 0.79, h));',
+    '  // between the ribs: a second wall far behind ...',
+    '  float rib = smoothstep(0.02, 0.12, h);',
+    '  vec4 wb = wall(vec2(hq.x * 2.0 / 1.5, hq.y * 2.0 - 0.8 * tm + 0.37), -k);',
+    '  vec3 back = stripe(fract(wb.x * 2.0 - 0.4 * tm), mood) * smoothstep(0.02, 0.12, wb.x) * mix(0.35, 1.0, fade1) * 0.3;',
+    '  // ... and in some of the rings a jewel, cut like a stone (a flat top, a bright edge)',
+    '  float gem = step(w0.z, 1.0) * step(w0.w, 0.6);',
+    '  vec3 jewel = stripe(0.14 + 0.72 * fract(w0.w * 17.3 + 0.2 * tm), mood) * (0.3 + 0.7 * w0.z * w0.z) * (0.5 + 1.3 * spec(0.04 + 0.8 * fract(w0.w * 13.0)));',
+    '  jewel *= 1.0 + 0.45 * step(w0.z, 0.5);',
+    '  jewel += vec3(1.0, 0.97, 0.9) * (smoothstep(0.80, 0.98, w0.z) * 0.7 + smoothstep(0.06, 0.0, abs(w0.z - 0.5)) * 0.25);',
+    '  c = mix(mix(back, jewel, gem), c, rib);',
+    '  c += stripe(0.5, mood) * 0.3 * exp(-max(w0.y - 0.15, 0.0) * 30.0) * (1.0 - rib) * (1.0 - gem) * (0.6 + 0.8 * uBass);   // the glow of the ribs in the dark between them',
+    '  float r = length(p);',
+    '  c += stripe(0.38, mood) * exp(-r * r * 26.0) * (0.35 + 0.6 * uBeat);            // the light at the end of the hall',
+    '  c *= (1.08 - 0.2 * r) * (1.0 + 0.15 * uBeat);',
+    '  // what was drawn before drifts outwards, each colour a little further: a glow with rainbow edges',
+    '  vec3 was = vec3(prev(toUv(p * 0.988)).r, prev(toUv(p * 0.982)).g, prev(toUv(p * 0.976)).b);',
+    '  return mix(c, was, 0.24);',
     '}'
   ] },
 

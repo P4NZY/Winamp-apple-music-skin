@@ -104,7 +104,11 @@ UPDATING
 --------
 Copy the newer "Music Player for Mac" folder over this one and run install.sh
 again (step 3). If the player is open, install.sh closes it first, and opens
-it again at the end. Your sign-in and settings stay. If Chrome asks you to
+it again at the end. Your sign-in, your settings and the themes you made
+stay: they are kept in the player's own profile, not in this folder. To be
+safe, install.sh first puts a spare copy of them in
+~/Library/Application Support/Music Player/Theme backups (the newest three
+are kept, each with a note on how to put it back). If Chrome asks you to
 switch the extension on again, repeat step 4.
 Coming from a version before this one (before November 2026)? Sign in to
 Apple Music once more, in the Music Player window: until now a mix-up of two
