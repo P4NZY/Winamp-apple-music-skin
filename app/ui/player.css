@@ -503,17 +503,20 @@ html[data-mp-layout="top"] .mpf-kanji { font-size: 72px; }
 #mp-panel-wrap[data-open="1"] { display: grid; }
 
 .mp-panel {
-  width: min(476px, 100%);
-  max-height: 100%;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  height: min(780px, calc(100vh - 24px));      /* (the same for both of its pages) */
+  overflow: hidden;
   border-radius: 12px;
   color: var(--mp-shell-text);
   background: linear-gradient(180deg, var(--mp-shell-a), var(--mp-shell-b));
   border: 1px solid var(--mp-edge);
   box-shadow: inset 0 1px 0 var(--mp-hi), 0 24px 64px rgba(0, 0, 0, .6);
 }
-.mp-panel::-webkit-scrollbar-thumb { background-color: var(--mp-shell-dim) !important; }
+.mp-panel-body::-webkit-scrollbar-thumb { background-color: var(--mp-shell-dim) !important; }
 .mp-panel-head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -523,10 +526,30 @@ html[data-mp-layout="top"] .mpf-kanji { font-size: 72px; }
   box-shadow: 0 1px 0 color-mix(in srgb, var(--mp-hi) 60%, transparent);
 }
 .mp-panel-title { font-size: 11px; font-weight: 800; letter-spacing: .24em; }
-.mp-panel-title-jp { font: 11px/1 var(--mp-f-jp); letter-spacing: .12em; opacity: .75; }
+.mp-panel-title-jp { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font: 11px/1.2 var(--mp-f-jp); letter-spacing: .12em; opacity: .75; }
 .mp-x { width: 28px; height: 24px; border-radius: 6px; display: grid; place-items: center; }
 .mp-x svg { width: 13px; height: 13px; }
-.mp-panel-body { padding: 12px 14px 14px; }
+.mp-panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 14px; }
+.mp-page[hidden] { display: none; }
+.mp-page > .mp-panel-sub:first-child { margin-top: 2px; }
+/* the two tabs: the one that is open is pressed in, like the theme in use */
+.mp-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: -8px; }
+.mp-tab { display: flex; align-items: center; gap: 7px; min-width: 0; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid transparent; }
+.mp-tab:hover { background: color-mix(in srgb, var(--mp-shell-text) 9%, transparent); }
+.mp-tab .mp-panel-title { margin-right: -.24em; }
+.mp-tab .mp-panel-title-jp { margin-left: .24em; }
+.mp-tab[aria-selected="true"] {
+  color: var(--mp-lcd-fg);
+  background: var(--mp-lcd-bg);
+  border-color: var(--mp-edge);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .6), 0 1px 0 var(--mp-hi);
+}
+@media (max-width: 459px) { .mp-tab .mp-panel-title-jp { display: none; } }
+/* what the keys do */
+.mp-keys { columns: 2; column-gap: 22px; padding: 4px 0 2px; font-size: 12px; }
+.mp-keyrow { display: flex; align-items: center; gap: 9px; min-height: 26px; break-inside: avoid; line-height: 1.25; }
+.mp-kbds { flex: none; display: flex; align-items: center; gap: 3px; min-width: 74px; }
+@media (max-width: 599px) { .mp-keys { columns: 1; } }
 .mp-panel-sub {
   display: flex;
   align-items: center;
@@ -596,7 +619,7 @@ html[data-mp-layout="top"] .mpf-kanji { font-size: 72px; }
   font-size: 12.5px;
   text-align: left;
 }
-.mp-opt:first-of-type { border-top: 0; }
+.mp-opt:first-of-type, .mp-panel-sub + .mp-opt { border-top: 0; }
 /* slide switch: a slot with a knob, lamp on when set */
 .mp-switch {
   position: relative;
@@ -664,8 +687,11 @@ html[data-mp-caps~="eq"] .mp-eq-opts { display: block; }
 }
 .mp-eq-range:focus-visible { outline: 2px solid var(--mp-lit); outline-offset: 2px; }
 .mp-eq-val, .mp-eq-f { font: 10px/1 var(--mp-f-mono); color: var(--mp-lcd-fg); white-space: nowrap; }
-.mp-eq-f { opacity: .7; font-size: 9px; }
-.mp-eq-presets .mpe-fit { flex: 1 1 64px; }
+.mp-eq-f { opacity: .86; font-size: 9px; }
+/* (eight of them: in one row, or in two rows of four) */
+.mp-eq-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mp-eq-presets .mpe-fit { padding: 0 2px; }
+@media (min-width: 620px) { .mp-eq-presets { grid-template-columns: repeat(8, auto); } html[data-aero] .mp-eq-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .mp-eq-state { margin: 0 0 4px; }
 .mp-kbd {
   padding: 1px 6px;
@@ -685,7 +711,8 @@ html[data-mp-caps~="eq"] .mp-eq-opts { display: block; }
    -------------------------------------------------------------------------- */
 
 .mp-swatch, .mp-swatch-name { min-width: 0; }
-.mp-swatch-en { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mp-swatch-en { flex: none; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mp-swatch-jp { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }      /* (where both do not fit, this one gives way) */
 .mp-user-head .mpc-lib { height: 22px; padding: 0 9px; }
 .mp-user-empty { margin: 0 0 2px; }
 .mp-user-empty[hidden], .mp-user-tools[hidden], .mp-user-msg[hidden] { display: none; }
@@ -728,12 +755,23 @@ html[data-mp-caps~="eq"] .mp-eq-opts { display: block; }
    compact window is made wider by the editor's width for this: player.js,
    requestCompactSize) */
 @media (min-width: 900px) {
-  html[data-mp-edit="1"] #mp-app { right: 332px; }
+  html[data-mp-edit="1"]:not([data-mp-mini]) #mp-app { right: 332px; }
+}
+/* - or is shown whole, at the size that fits there (player.js, editMini: --mp-mini
+   is how much smaller). Its layout is the one it has without the editor. */
+html[data-mp-mini="1"] #mp-app {
+  right: auto;
+  bottom: auto;
+  width: 100vw;
+  height: 100vh;
+  transform-origin: 0 0;
+  transform: translateY(calc(50vh * (1 - var(--mp-mini)))) scale(var(--mp-mini));
+  box-shadow: 0 0 0 400vmax #0b0c10;
 }
 @media (min-width: 780px) {
   html[data-mp-mode="compact"][data-mp-edit="1"] #mp-app { right: 332px; }
 }
-.mpe-body { min-height: 0; overflow-y: auto; padding: 8px 14px 14px; }
+.mpe-body { min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 8px 14px 14px; }
 .mpe-body::-webkit-scrollbar-thumb { background-color: var(--mp-shell-dim) !important; }
 .mpe-hint { margin: 0 0 6px; line-height: 1.5; }
 .mpe-row { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: 12.5px; }
@@ -1142,6 +1180,7 @@ html[data-mp-mode="full"] .only-compact { display: none !important; }
 .mpc-logo { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; border: 1px solid var(--mp-edge); }
 .mpc-brand { font-size: 10.5px; font-weight: 800; letter-spacing: .22em; white-space: nowrap; }
 .mpc-brand-jp { font: 10px/1 var(--mp-f-jp); letter-spacing: .08em; opacity: .75; white-space: nowrap; }
+@media (max-width: 480px) { html[data-mp-mode="compact"] .mpc-brand-jp { display: none; } }
 .mpc-ibtn { width: 28px; height: 24px; border-radius: 6px; display: grid; place-items: center; flex: none; }
 .mpc-ibtn svg { width: 14px; height: 14px; }
 .mpc-ibtn[data-on="1"] { color: var(--mp-lit) !important; }
@@ -1252,6 +1291,7 @@ html[data-mp-mode="full"] .mpc-deck {
   justify-self: end;
   font: 700 34px/1 var(--mp-f-mono);
   letter-spacing: .01em;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: var(--mp-lcd-fg);
   text-shadow: var(--mp-glow);
@@ -1287,6 +1327,10 @@ html[data-mp-mode="full"] .mpc-deck {
 .mpc-meta { align-self: end; min-width: 0; display: grid; gap: 5px; font-size: 11px; }
 .mpc-album { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--mp-lcd-soft); }
 .mpc-chips { display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; color: var(--mp-lcd-dim); }
+/* the compact player: a chip that does not fit is left out whole, and + ADD, which is a key, is never the one */
+html[data-mp-mode="compact"] .mpc-chips { flex-wrap: wrap; row-gap: 12px; max-height: 20px; align-content: flex-start; }
+html[data-mp-mode="compact"] .mpc-chip-key { order: 1; }
+html[data-mp-mode="compact"] .mpc-chip:not(.mpc-chip-key, .mpc-chip-state) { order: 2; }
 .mpc-chip {
   flex: none;
   padding: 1px 5px;
@@ -1300,7 +1344,7 @@ html[data-mp-mode="full"] .mpc-deck {
 /* "+ ADD" on the song display: a chip that is a key (add the playing song
    to the library or to a playlist) */
 .mpc-chip-key { font-family: inherit; color: var(--mp-lcd-fg); border-color: var(--mp-lcd-fg); cursor: pointer; }
-.mpc-chip-key:hover { color: var(--mp-lcd-bg); background: var(--mp-lcd-fg); }
+.mpc-chip-key:hover { color: var(--cx-on-ink, var(--mp-lcd-bg)); background: var(--mp-lcd-fg); }
 /* the tempo chip, where the bitrate was: "128 BPM", or "— BPM" while it is
    being worked out from the song's preview (it pulses then) or not known */
 .mpc-chip-bpm { font-variant-numeric: tabular-nums; }
@@ -1309,7 +1353,7 @@ html[data-mp-mode="full"] .mpc-deck {
 /* the status chip: 再生中 / 一時停止 / 停止 */
 .mpc-chip-state { letter-spacing: .1em; }
 #mp-app[data-state="play"] .mpc-chip-state {
-  color: var(--mp-lcd-bg);
+  color: var(--cx-on-ink, var(--mp-lcd-bg));
   background: var(--mp-lcd-fg);
   border-color: var(--mp-lcd-fg);
 }
@@ -1426,6 +1470,7 @@ html[data-mp-mode="full"] .mpc-art { grid-row: 1 / -1; grid-column: 2; width: 72
   white-space: nowrap;
 }
 .mpc-toggle[hidden] { display: none; }
+.mpc-tg-ic { display: none; flex: none; width: 14px; height: 14px; }
 .mpc-vol {
   flex: 1 1 90px;
   min-width: 64px;
@@ -1436,6 +1481,12 @@ html[data-mp-mode="full"] .mpc-art { grid-row: 1 / -1; grid-column: 2; width: 72
   gap: 6px;
 }
 .mpc-vol svg { opacity: .8; }
+.mpc-mute { flex: none; display: grid; place-items: center; min-width: 22px; height: 22px; margin: -3px -3px -3px -4px; padding: 0; border-radius: 5px; color: inherit; cursor: pointer; }
+.mpc-mute:hover svg, .mpc-mute[aria-pressed="true"] svg { opacity: 1; }
+.mpc-mute[aria-pressed="true"] { color: var(--cx-hot, var(--mp-lit)); }
+.mpc-mute[aria-pressed="false"] svg:last-child, .mpc-mute[aria-pressed="true"] svg:first-child { display: none; }
+.mpc-mute[aria-pressed="true"] ~ .mp-slider .mp-slider-thumb { opacity: .75; }
+.mpc-mute:focus-visible, .mpc-viz:focus-visible { outline: 2px solid var(--mp-lit); outline-offset: 1px; }
 .mpc-vol .mp-slider { flex: 1; --thumb: 16px; }
 /* full: three lines - keys, switches, volume */
 html[data-mp-mode="full"] .mpc-controls { align-content: space-between; height: 88px; gap: 0 8px; }
@@ -1469,12 +1520,14 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
   white-space: nowrap;
 }
 .mpa-nav-sec .mp-jp { font-weight: 400; letter-spacing: .08em; opacity: .75; }
-.mpa-nav-list { flex: none; display: grid; gap: 2px; }
+.mpa-nav-list { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .mpa-nav-pls {
   flex: 1 1 auto;
   min-height: 40px;
+  overflow-x: hidden;
   overflow-y: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);      /* (a long name is cut short, it does not widen the list) */
   gap: 2px;
   align-content: start;
   margin-right: -4px;
@@ -1556,6 +1609,7 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
   background: var(--mp-lcd-bg);
   box-shadow: inset 0 3px 10px rgba(0, 0, 0, .6), 0 1px 0 var(--mp-hi);
   container-type: inline-size;
+  isolation: isolate;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -1608,6 +1662,8 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
   --mpb-hero: 168px;                        /* the cover, open */
   --mpb-hero-t: 30px;                       /* the name, open */
   --mpb-lines: 2;                           /* lines the name may take, open */
+  --mpb-tl: 1.15;                           /* how far apart those are */
+  --mpb-tp: 0px;                            /* (room over the first one) */
   --mpb-bw: 48px;                           /* the BACK key and its gap (0 without one) */
   --mpb-hs: 76px;                           /* the header folded: the small bar */
   --mpb-ch: 24px;                           /* the column header under it */
@@ -1680,9 +1736,11 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--mpb-lines);
-  max-height: calc(var(--mpb-lines) * 1.15em);
+  max-height: calc(var(--mpb-lines) * var(--mpb-tl) * 1em + var(--mpb-tp));
   overflow-wrap: anywhere;
 }
+/* (a copy of the name, to measure it on: player.js, heroFit) */
+.mpb-probe { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; white-space: normal; overflow-wrap: anywhere; }
 .mpa-browser[data-hero="1"] .mpb-title > .mp-jp { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; }
 .mpa-browser[data-hero="1"] .mpb-meta { font-size: 12.5px; }
 .mpa-browser[data-hero="1"] .mpb-actions { position: absolute; left: calc(var(--mpb-bw) + var(--mpb-hero) + 36px); bottom: 18px; }
@@ -1764,7 +1822,7 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
   from { font-size: var(--mpb-hero-t); margin-bottom: 7px; column-gap: 0px; }
   to { font-size: 20px; margin-bottom: 5px; column-gap: 10px; }
 }
-@keyframes mpb-f-tx { from { max-height: calc(var(--mpb-lines) * 1.15em); } to { max-height: 1.15em; } }
+@keyframes mpb-f-tx { from { max-height: calc(var(--mpb-lines) * var(--mpb-tl) * 1em + var(--mpb-tp)); } to { max-height: calc(1.15em + var(--mpb-tp)); } }
 @keyframes mpb-f-jp {                 /* the プレイリスト beside the name, only in the small bar */
   0%, 55% { max-width: 0; opacity: 0; }
   100% { max-width: 9em; opacity: 1; }
@@ -1786,6 +1844,43 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 }
 .mpb-cols .d, .mpr .d { text-align: right; padding-right: 10px; }
 .mpb-cols .n { text-align: center; }
+/* Each name sorts the list (an arrow says which way); the magnifier opens the
+   line under them, which filters it. Albums and Artists have the bar, too. */
+.mpa-browser[data-kind="tiles"][data-list="albums"] .mpb-cols { display: grid; grid-template-columns: 46px auto auto minmax(0, 1fr); column-gap: 20px; }
+.mpa-browser[data-kind="artists"][data-list="artists"] .mpb-cols { display: grid; grid-template-columns: 46px auto minmax(0, 1fr); }
+.mpb-cols > button { display: flex; align-items: center; gap: 7px; min-width: 0; height: 100%; padding: 0; overflow: hidden; font: inherit; letter-spacing: inherit; color: inherit; text-align: left; white-space: nowrap; }
+.mpb-cols > button > span { min-width: 0; overflow: hidden; }
+.mpb-cols > button.n { justify-content: center; }
+.mpb-cols > button.n svg { width: 13px; height: 13px; }
+.mpb-cols > button.d { flex-direction: row-reverse; padding-right: 10px; }
+.mpb-cols > button:hover, .mpb-cols > button[data-dir], .mpb-cols > button.n[aria-pressed="true"] { color: var(--mp-lcd-hi, #fff); }
+.mpb-cols > button:focus-visible { outline: 1px solid var(--mp-lcd-fg); outline-offset: -2px; }
+.mpb-dir { flex: none; width: 8px; height: 6px; margin-left: -2px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); opacity: 0; }
+.mpb-cols > button:hover .mpb-dir { opacity: .45; }
+.mpb-cols > button[data-dir] .mpb-dir { opacity: 1; }
+.mpb-cols > button[data-dir="-1"] .mpb-dir { transform: scaleY(-1); }
+.mpa-browser:is([data-kind="tiles"], [data-kind="artists"]) .mpb-cols > :is(.al, .d),
+.mpa-browser[data-kind="artists"] .mpb-cols > .a { display: none; }
+.mpb-find { grid-column: 1 / -1; display: none; align-items: center; gap: 8px; height: 100%; min-width: 0; padding: 0 0 0 8px; border-top: 1px solid var(--mp-lcd-line); background: color-mix(in srgb, var(--mp-lcd-fg) 8%, transparent); }
+.mpa-browser[data-find="1"] .mpb-find { display: flex; }
+.mpa-browser[data-find="1"] .mpb-cols { height: 54px; grid-template-rows: 24px 30px; padding-right: 0; }
+.mpa-browser[data-find="1"] > * { --mpb-ch: 54px; }
+.mpb-find input { flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; outline: 0; background: none; color: var(--mp-lcd-hi, #fff); caret-color: var(--mp-lcd-fg); font: 13px/1 var(--mp-f-ui); letter-spacing: 0; text-transform: none; -webkit-user-select: text; user-select: text; }
+.mpb-find input::placeholder { color: var(--mp-lcd-dim); }
+.mpb-find .cnt { flex: none; font: 11.5px/1 var(--mp-f-mono); letter-spacing: 0; color: var(--mp-lcd-soft); font-variant-numeric: tabular-nums; }
+.mpb-find .mpc-ibtn { flex: none; margin-right: 6px; }
+html[data-aero] #mp-app.mp-ui .mpb-cols > :is(button:hover, button[data-dir], button.n[aria-pressed="true"]) { color: var(--ae-ink); }
+html[data-aero] #mp-app.mp-ui .mpb-find { border-top: 0; background: var(--ae-glass-hi); }
+html[data-aero] #mp-app.mp-ui .mpb-find input { font: 13px/1 var(--ae-f); color: var(--ae-ink); caret-color: var(--ae-acc); }
+html[data-aero] #mp-app.mp-ui .mpb-find input::placeholder { color: var(--ae-faint); }
+html[data-aero] #mp-app.mp-ui .mpb-find .cnt { font: 12px/1 var(--ae-f); color: var(--ae-dim); }
+html[data-aero] #mp-app.mp-ui .mpb-none { font: 13px/1.6 var(--ae-f); color: var(--ae-dim); }
+html[data-aero] #mp-app.mp-ui .mpb-none :is(.big, .what) { color: var(--ae-ink); }
+/* what the filter says when it leaves nothing */
+.mpb-none { position: absolute; left: 0; right: 0; top: calc(var(--mpb-dd, 0px) + 34px); display: grid; justify-items: center; gap: 12px; padding: 0 24px; text-align: center; font: 13px/1.6 var(--mp-f-mono); color: var(--mp-lcd-dim); }
+.mpb-none .big { display: flex; gap: 10px; align-items: baseline; font-size: 14px; color: var(--mp-lcd-fg); }
+.mpb-none .what { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--mp-lcd-text); }
+.mpb-none .mpc-lib { height: 30px; padding: 0 14px; }
 /* an album's own page: no album column */
 .mpa-browser[data-numbered="1"] .mpb-cols,
 .mpa-browser[data-numbered="1"] .mpr { grid-template-columns: 46px minmax(0, 1.6fr) minmax(0, 1fr) 54px; }
@@ -1825,7 +1920,7 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 .mpr .a, .mpr .al { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mpr .d { font: 11.5px/1 var(--mp-f-mono); font-variant-numeric: tabular-nums; color: var(--mp-lcd-dim); }
 .mpr[data-sel="1"] { background: color-mix(in srgb, var(--mp-lcd-fg) 20%, var(--mp-lcd-bg)); }
-.mpr[data-cur="1"] .t { color: #fff; font-weight: 700; text-shadow: var(--mp-glow); }
+.mpr[data-cur="1"] .t { color: var(--mp-lcd-hi, #fff); font-weight: 700; text-shadow: var(--mp-glow); }
 .mpr[data-cur="1"] .n { color: var(--mp-lcd-fg); }
 /* the playing song is marked as a whole row: a lit bar on its left edge */
 .mpr[data-cur="1"], .mpc-row[data-cur="1"] { background: var(--mp-panel); box-shadow: inset 3px 0 0 var(--mp-lcd-fg); }
@@ -1861,7 +1956,7 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
   border: 1px solid var(--mp-lcd-dim);
   background: var(--mp-lcd-bg);
 }
-.mpr-key:hover { color: var(--mp-lcd-bg); background: var(--mp-lcd-fg); border-color: var(--mp-lcd-fg); }
+.mpr-key:hover { color: var(--cx-on-ink, var(--mp-lcd-bg)); background: var(--mp-lcd-fg); border-color: var(--mp-lcd-fg); }
 .mpr-key svg { width: 13px; height: 13px; }
 .mpr [data-row="add"] { display: none; }
 .mpr[data-lib="0"] [data-row="add"] { display: grid; }
@@ -1944,6 +2039,61 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 .mpb-sec .mp-jp { font-weight: 400; letter-spacing: .08em; color: var(--mp-lcd-dim); }
 /* rows inside search results are ordinary flow rows, not virtual ones */
 .mpb-flow .mpr { position: relative; }
+/* the last results stay, dimmed, while the next search is on its way (a quick
+   answer replaces them before they dim) */
+.mpb-body { transition: opacity .16s; }
+.mpb-body[data-stale="1"] { opacity: .45; transition: opacity .25s .2s; }
+/* artists: one slim row, a small round photo with the name and what they play beside it */
+.mpg-tile[hidden] { display: none; }
+.mpg-artists { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 4px 8px; padding: 2px 10px 4px; }
+.mpg-artists .mpg-artist {
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  align-content: center;
+  gap: 10px;
+  height: 50px;
+  padding: 4px 6px 4px 4px;
+  border-radius: 25px 8px 8px 25px;
+  text-align: left;
+  content-visibility: visible;
+}
+.mpg-artists .mpg-artist :is(img, .mpg-ph) { width: 40px; height: 40px; aspect-ratio: 1; }
+.mpg-artists .mpg-artist:hover { background: var(--mp-lcd-faint); }
+.mpg-at { display: grid; gap: 3px; min-width: 0; }
+.mpg-artist .sb { display: flex; align-items: center; gap: 5px; }
+.mpg-artist .sb > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mpg-in { flex: none; display: grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; color: var(--cx-on-ink, var(--mp-lcd-bg)); background: var(--mp-lcd-fg); }
+.mpg-in svg { width: 9px; height: 9px; stroke-width: 3; }
+/* SHOW ALL beside the artists, SHOW MORE under a section */
+.mpb-all { margin-left: auto; padding: 3px 8px; border: 1px solid var(--mp-lcd-line); border-radius: 5px; color: var(--mp-lcd-soft); font: 700 9.5px/1.2 var(--mp-f-mono); letter-spacing: .1em; white-space: nowrap; }
+.mpb-all[hidden] { display: none; }
+.mpb-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: calc(100% - 28px);
+  height: 30px;
+  margin: 6px 14px 4px;
+  border: 1px dashed var(--mp-lcd-dim);
+  border-radius: 6px;
+  color: var(--mp-lcd-soft);
+  font: 700 10.5px/1 var(--mp-f-mono);
+  letter-spacing: .16em;
+}
+.mpb-more .mp-jp { font-size: 10.5px; font-weight: 400; letter-spacing: .06em; color: var(--mp-lcd-dim); }
+.mpb-more:disabled { opacity: .6; cursor: default; }
+:is(.mpb-more, .mpb-all):hover:not(:disabled) { color: var(--mp-lcd-hi, #fff); border-color: var(--mp-lcd-fg); background: var(--mp-lcd-faint); }
+:is(.mpb-more, .mpb-all):focus-visible { outline: 2px solid var(--mp-lcd-fg); outline-offset: 2px; }
+#mp-app[data-cx="1"] :is(.mpb-more, .mpb-all) { border-radius: 0; font: 400 13px/1 var(--cx-f-label); letter-spacing: .2em; padding-top: 2px; }
+#mp-app[data-cx="1"] .mpg-artists .mpg-artist { border-radius: 25px 0 0 25px; }
+html[data-cp] :is(.mpb-more, .mpb-all) { border-radius: 0; }
+html[data-aero] #mp-app.mp-ui :is(.mpb-more, .mpb-all) { border-radius: 0; border: 2px solid transparent; border-image: var(--ae-kf) 2 / 2px stretch; background: var(--ae-key); color: var(--ae-key-ink); font: 700 11px/1 var(--ae-f); letter-spacing: .04em; padding-top: 0; text-shadow: none; }
+html[data-aero] #mp-app.mp-ui :is(.mpb-more, .mpb-all):hover:not(:disabled) { border-image: var(--ae-kf-hov) 2 / 2px stretch; background: var(--ae-key-hov); color: var(--ae-key-ink); }
+html[data-aero] #mp-app.mp-ui .mpb-all { padding: 3px 8px; }
+html[data-aero] #mp-app.mp-ui .mpg-artists .mpg-artist:hover :is(img, .mpg-ph) { transform: none; }
+html[data-aero] #mp-app.mp-ui .mpg-artists .mpg-artist :is(img, .mpg-ph) { box-shadow: 0 0 0 2px #fff, 0 0 0 3px color-mix(in srgb, var(--ae-edge) 55%, transparent); }
+html[data-aero] #mp-app.mp-ui .mpb-all { margin-left: auto; }
 
 .mpb-msg {
   display: grid;
@@ -1961,8 +2111,9 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 .mpb-msg .mpc-lib { height: 32px; padding: 0 14px; border-radius: 7px; }
 
 /* kanji watermark in the corner of the browser */
-.mpb-kanji {
+.mpb-kanji {                  /* (under the list: over it, it ran through the titles and the covers) */
   position: absolute;
+  z-index: -1;
   right: 70px;                /* clear of the track-length column */
   bottom: 14px;
   writing-mode: vertical-rl;
@@ -2031,11 +2182,15 @@ html[data-mp-mode="full"] .mpc-vol { flex: 0 0 100%; max-width: none; margin: 0;
 .mpm-item svg, .mpm-item > i { flex: none; width: 14px; height: 14px; color: var(--mp-lcd-fg); }
 .mpm-en { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mpm-item .mp-jp { flex: none; font-size: 10px; color: var(--mp-lcd-dim); }
-.mpm-item:hover:not(:disabled), .mpm-item:focus-visible { background: color-mix(in srgb, var(--mp-lcd-fg) 18%, var(--mp-lcd-bg)); color: #fff; }
+.mpm-item:hover:not(:disabled), .mpm-item:focus-visible { background: color-mix(in srgb, var(--mp-lcd-fg) 18%, var(--mp-lcd-bg)); color: var(--mp-lcd-hi, #fff); }
 .mpm-item:disabled { cursor: default; color: var(--mp-lcd-soft); }
 .mpm-item:disabled svg { color: var(--mp-lit); }
 .mpm-sep { height: 1px; margin: 4px 6px; background: var(--mp-lcd-line); }
 .mpm-scroll { min-height: 0; overflow-y: auto; }
+#mp-menu > .mpm-item { flex: none; }
+#mp-menu { overflow-y: auto; }
+.mpm-ask { color: var(--mp-lcd-text); padding-bottom: 10px; }
+.mpm-item[data-m="unpl"] svg, .mpm-item[data-m="unlib"] svg, .mpm-item[data-m="sure"] svg { color: var(--cx-hot, var(--mp-lit)); }
 .mpm-note { padding: 8px; font-size: 11.5px; line-height: 1.5; color: var(--mp-lcd-dim); }
 .mpm-new { display: flex; gap: 6px; padding: 4px 4px 2px; }
 .mpm-input {
@@ -2201,7 +2356,7 @@ html[data-mp-mode="compact"] .mpc-pl { flex: 1 1 250px; }
 .mpv-item:hover { border-color: var(--mp-lcd-fg); }
 .mpv-item[aria-pressed="true"] {
   border-color: var(--mp-lcd-fg);
-  color: #fff;
+  color: var(--mp-lcd-hi, #fff);
   background: color-mix(in srgb, var(--mp-lcd-fg) 24%, var(--mp-lcd-bg));
 }
 /* an effect this computer cannot run (the reason is in its tooltip) */
@@ -2235,6 +2390,7 @@ html[data-mp-mode="compact"] .mpc-pl { flex: 1 1 250px; }
   user-select: text;
 }
 .mpv-note[hidden] { display: none; }
+html[data-aero] .mpv-note { border-radius: 0; border-color: rgba(255, 255, 255, .4); color: #f4fffe; text-shadow: none; }
 .mpv-note span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mpv-retry { flex: none; height: 24px; padding: 0 9px; border-radius: 5px; font: 800 9.5px/1 var(--mp-f-ui); letter-spacing: .12em; }
 /* the line being sung, over the big view */
@@ -2284,7 +2440,7 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
 #mp-app[data-vizbig="1"] .mpp-viz[data-idle="1"] { cursor: none; }
 
 /* ---- lyrics ---- */
-.mpl-screen { container-type: size; color: var(--mp-lcd-text); }
+.mpl-screen { container-type: size; isolation: isolate; color: var(--mp-lcd-text); }
 .mpl-body {
   position: absolute;
   inset: 0;
@@ -2308,14 +2464,14 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
 /* the line being sung */
 .mpl-line[data-on="1"] {
   opacity: 1;
-  color: #fff;
+  color: var(--mp-lcd-hi, #fff);
   filter: drop-shadow(0 0 7px color-mix(in srgb, var(--mp-lcd-fg) 60%, transparent));
 }
 .mpl-line[data-side="r"] { text-align: right; }
 /* word by word: each word fills with light as it is sung (--p runs 0..1) */
 .mpl-line[data-on="1"] .w {
   color: transparent;
-  background: linear-gradient(90deg, #fff calc(var(--p, 0) * 100%), color-mix(in srgb, var(--mp-lcd-fg) 52%, var(--mp-lcd-bg)) calc(var(--p, 0) * 100%));
+  background: linear-gradient(90deg, var(--mp-lcd-hi, #fff) calc(var(--p, 0) * 100%), color-mix(in srgb, var(--mp-lcd-fg) 52%, var(--mp-lcd-bg)) calc(var(--p, 0) * 100%));
   -webkit-background-clip: text;
   background-clip: text;
 }
@@ -2353,6 +2509,7 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
 .mpl-msg .mpc-lib { height: 30px; padding: 0 14px; border-radius: 7px; }
 .mpl-kanji {
   position: absolute;
+  z-index: -1;
   right: 12px;
   bottom: 10px;
   writing-mode: vertical-rl;
@@ -2367,7 +2524,7 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
 
 /* ---- queue ---- */
 .mpc-pl { grid-template-rows: auto minmax(0, 1fr) auto; container-type: size; }
-.mpc-pl-count { letter-spacing: .08em; opacity: .75; font-weight: 600; }
+.mpc-pl-count { letter-spacing: .08em; opacity: .86; font-weight: 600; }
 .mpc-pl-list {
   grid-row: 2;
   grid-column: 1;
@@ -2381,13 +2538,16 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
   box-shadow: inset 0 2px 7px rgba(0, 0, 0, .65), 0 1px 0 var(--mp-hi);
   font: 12.5px/1 var(--mp-f-mono);
 }
-/* kanji watermark sitting on the queue display */
+/* kanji watermark on the queue display: in the list itself, under its lines, and
+   held at the foot of what shows of it (63px: the panel's strip and foot) */
+.mpc-pl-list { isolation: isolate; }
 .mpc-pl-kanji {
-  grid-row: 2;
-  grid-column: 1;
-  align-self: end;
-  justify-self: end;
-  margin: 0 70px 12px 0;      /* clear of the track-length column */
+  position: sticky;
+  top: calc(100cqh - 75px - 2.12em);
+  z-index: -1;
+  float: right;
+  height: 0;
+  margin: 0 58px 0 0;         /* clear of the track-length column */
   writing-mode: vertical-rl;
   white-space: nowrap;
   font: 700 64px/1 var(--mp-f-mincho);
@@ -2397,6 +2557,9 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
   opacity: .075;
   pointer-events: none;
 }
+/* (the terminal's and the cyberpunk looks' own displays never let it through: their lines stay clear of it) */
+html[data-cp] .mpc-pl-kanji,
+html[data-cx="1"] #mp-app:not([data-ar-queue]):not([data-photo]):not([data-photo-soft]) .mpc-pl-kanji { display: none; }
 .mpc-row {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) auto;
@@ -2412,10 +2575,27 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
   contain-intrinsic-size: auto 24px;
 }
 .mpc-row:hover { background: var(--mp-lcd-faint); }
-.mpc-row .n { text-align: right; opacity: .6; }
+.mpc-row .n { text-align: right; color: var(--mp-lcd-dim); }
+.mpc-row[data-cur="1"] .n { color: inherit; }
 .mpc-row .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mpc-row .d { opacity: .7; font-variant-numeric: tabular-nums; }
 .mpc-row[data-sel="1"] { background: color-mix(in srgb, var(--mp-lcd-fg) 20%, var(--mp-lcd-bg)); }
+/* changing what comes next: the x on the row under the pointer (in the place of
+   the time), the row being dragged and the line where it will land */
+.mpc-pl-list { position: relative; }
+.mpc-row { position: relative; }
+.mpc-x { position: absolute; right: 5px; top: 50%; width: 24px; height: 20px; margin-top: -10px; display: grid; place-items: center; border-radius: 5px; border: 1px solid var(--mp-lcd-dim); color: var(--mp-lcd-fg); background: var(--mp-lcd-bg); }
+.mpc-x svg { width: 11px; height: 11px; }
+.mpc-x:hover { color: var(--cx-on-ink, var(--mp-lcd-bg)); background: var(--mp-lcd-fg); border-color: var(--mp-lcd-fg); }
+.mpc-row:has(.mpc-x) .d { visibility: hidden; }
+.mpc-row[data-drag="1"] { opacity: .45; }
+.mpc-pl-list[data-dragging="1"] { cursor: grabbing; }
+.mpc-pl-list[data-dragging="1"] .mpc-row:hover { background: none; }
+.mpc-drop { left: 6px; right: 6px; height: 2px; }
+.mpc-q-clear { flex: none; margin-left: 0; }
+html[data-cx="1"] #mp-app .mpc-x, html[data-cp] .mpc-x { border-radius: 0; }
+html[data-aero] #mp-app .mpc-x { border-radius: 0; border: 2px solid transparent; border-image: var(--ae-kf) 2 / 2px stretch; background: var(--ae-key); color: var(--ae-key-ink); }
+html[data-aero] #mp-app .mpc-x:hover { border-image: var(--ae-kf-hov) 2 / 2px stretch; background: var(--ae-key-hov); color: var(--ae-key-ink); }
 /* where songs from GET RECOMMENDATIONS start in the queue */
 .mpc-sep {
   display: flex;
@@ -2441,7 +2621,7 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
   opacity: .45;
 }
 .mpc-row[data-cur="1"] {
-  color: #fff;
+  color: var(--mp-lcd-hi, #fff);
   text-shadow: var(--mp-glow);
   font-weight: 700;
   content-visibility: visible;      /* (its glow reaches past the row, which "auto" would cut off) */
@@ -2474,11 +2654,19 @@ html[data-cx="1"][data-mp-mode] #mp-app.mp-ui[data-vizbig="1"] .cx-np-bay { z-in
 .mpc-sg-key[aria-expanded="true"] { color: var(--mp-lit) !important; }
 .mpc-sg-short { display: none; }
 /* a narrow queue: the keys under it shed their readings, then words */
-@container (max-width: 470px) {
+@container (max-width: 520px) {
   .mpc-pl-foot .mpc-lib .mp-jp { display: none; }
 }
 @container (max-width: 330px) {
   .mpc-sg-get { display: none; }
+}
+/* (the compact player has two keys there: the total beside them stays whole) */
+@container (max-width: 410px) {
+  html[data-mp-mode="compact"] .mpc-sg-get { display: none; }
+}
+@container (max-width: 360px) {
+  html[data-mp-mode="compact"] .mpc-sg-long { display: none; }
+  html[data-mp-mode="compact"] .mpc-sg-short { display: inline; }
 }
 @container (max-width: 150px) {
   .mpc-pl-total { display: none; }
@@ -2654,9 +2842,10 @@ html[data-mp-mode] .only-narrow { display: none; }
   html[data-mp-mode="full"] .mpc-art { grid-row: auto; grid-column: auto; width: 40px; height: 40px; align-self: end; }
 
   html[data-mp-mode="full"] .mpa-nav { flex-direction: row; align-items: center; gap: 6px; padding: 0 10px 8px; overflow-x: auto; background: none; }
-  html[data-mp-mode="full"] .mpa-nav::-webkit-scrollbar { height: 0; }
+  html[data-mp-mode="full"] .mpa-nav::-webkit-scrollbar,
+  html[data-aero][data-mp-mode="full"] #mp-app.mp-ui .mpa-nav::-webkit-scrollbar { height: 0; }
   html[data-mp-mode="full"] .mpa-nav-sec, html[data-mp-mode="full"] .mpa-nav-foot { display: none; }
-  html[data-mp-mode="full"] .mpa-nav-list, html[data-mp-mode="full"] .mpa-nav-pls { display: flex; flex: none; gap: 4px; overflow: visible; margin: 0; padding: 0; }
+  html[data-mp-mode="full"] .mpa-nav-list, html[data-mp-mode="full"] .mpa-nav-pls { display: flex; flex: none; gap: 4px; min-height: 0; overflow: visible; margin: 0; padding: 0; }
   html[data-mp-mode="full"] .mpa-nav-item { width: auto; flex: none; max-width: 200px; }
   html[data-mp-mode="full"] .mpa-nav-item .mp-jp { display: none; }
   html[data-mp-mode="full"] .mpa-browser { margin: 0 10px 10px; }
@@ -2688,12 +2877,12 @@ html[data-cx="1"] {
   --cx-amb: color-mix(in srgb, var(--mp-lcd-fg) 45%, var(--mp-shell-text));
   --cx-text: var(--mp-lcd-text);
   --cx-dim: color-mix(in srgb, var(--mp-shell-text) 64%, transparent);
-  --cx-faint: color-mix(in srgb, var(--mp-shell-text) 34%, transparent);
+  --cx-faint: color-mix(in srgb, var(--mp-shell-text) 46%, transparent);
   --cx-line: color-mix(in srgb, var(--mp-lcd-fg) 22%, transparent);
   --cx-line2: color-mix(in srgb, var(--mp-shell-text) 13%, transparent);
   --cx-glass:
     radial-gradient(120% 70% at 15% 0%, color-mix(in srgb, var(--mp-lcd-fg) 7%, transparent), transparent 60%),
-    linear-gradient(180deg, color-mix(in srgb, #000 20%, var(--mp-lcd-bg)), color-mix(in srgb, #000 45%, var(--mp-lcd-bg)));
+    linear-gradient(180deg, color-mix(in srgb, var(--cx-kl, #000) 20%, var(--mp-lcd-bg)), color-mix(in srgb, var(--cx-kl, #000) 45%, var(--mp-lcd-bg)));
   --cx-scan: repeating-linear-gradient(180deg, transparent 0 2px, rgba(0, 0, 0, .2) 2px 3px);
 }
 html[data-mp-theme="terminal"] { --cx-amb: #ffb547; }
@@ -2732,7 +2921,7 @@ html[data-cx="1"] #mp-app .mp-key {
   background:
     linear-gradient(135deg, transparent calc(50% - .8px), var(--k) 50%, transparent calc(50% + .8px)) 0 0 / 6px 6px no-repeat border-box,
     linear-gradient(135deg, transparent calc(50% - .8px), var(--k) 50%, transparent calc(50% + .8px)) 100% 100% / 6px 6px no-repeat border-box,
-    linear-gradient(180deg, color-mix(in srgb, #fff 5%, var(--mp-shell-a)), color-mix(in srgb, #000 30%, var(--mp-shell-b))) !important;
+    linear-gradient(180deg, color-mix(in srgb, #fff 5%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 30%, var(--mp-shell-b))) !important;
   box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent) !important;
 }
 html[data-cx="1"] #mp-app .mp-key:hover {
@@ -2742,7 +2931,7 @@ html[data-cx="1"] #mp-app .mp-key:hover {
   box-shadow: inset 0 0 14px color-mix(in srgb, var(--mp-lit) 22%, transparent) !important;
 }
 html[data-cx="1"] #mp-app .mp-key:active { box-shadow: inset 0 0 20px color-mix(in srgb, var(--mp-lit) 42%, transparent) !important; }
-html[data-cx="1"] #mp-app .mp-led { border-radius: 0; width: 6px; height: 6px; background: color-mix(in srgb, #000 45%, var(--mp-shell-b)); box-shadow: inset 0 0 0 1px var(--cx-line2); }
+html[data-cx="1"] #mp-app .mp-led { border-radius: 0; width: 6px; height: 6px; background: color-mix(in srgb, var(--cx-kb, #000) 45%, var(--mp-shell-b)); box-shadow: inset 0 0 0 1px var(--cx-line2); }
 html[data-cx="1"] #mp-app [data-on="1"] > .mp-led { background: var(--cx-hot); box-shadow: 0 0 7px var(--cx-hot), 0 0 2px var(--cx-hot); }
 html[data-cx="1"] #mp-app :is(.mpc-lib, .mpc-toggle) > span:not(.mp-jp) { font: 400 14px/1 var(--cx-f-label); letter-spacing: .2em; padding-top: 2px; }
 
@@ -2753,7 +2942,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip {
   gap: 0;
   padding: 0 12px 0 0;
   border-bottom: 1px solid var(--cx-line);
-  background: linear-gradient(180deg, color-mix(in srgb, #000 22%, var(--mp-shell-a)), color-mix(in srgb, #000 42%, var(--mp-shell-b)));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cx-ka, #000) 22%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 42%, var(--mp-shell-b)));
   box-shadow: 0 1px 0 rgba(0, 0, 0, .7), 0 10px 24px -16px color-mix(in srgb, var(--mp-lcd-fg) 45%, transparent);
 }
 /* a thin lit line under it, brightest where the channel is */
@@ -2812,11 +3001,11 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpc-strip::after {
   min-width: 0;
   border: 1px solid var(--cx-line);
   clip-path: none;
-  background: color-mix(in srgb, #000 55%, var(--mp-lcd-bg));
-  box-shadow: inset 0 0 14px rgba(0, 0, 0, .7);
+  background: color-mix(in srgb, var(--cx-kl, #000) 55%, var(--mp-lcd-bg));
+  box-shadow: inset 0 0 14px var(--cx-vig, rgba(0, 0, 0, .7));
 }
 #mp-app[data-cx="1"] .mpa-search input { font: 12.5px/1 var(--cx-f-data); letter-spacing: .06em; }
-#mp-app[data-cx="1"] .mpa-search:focus-within { border-color: var(--cx-ink); box-shadow: inset 0 0 14px rgba(0, 0, 0, .7), inset 0 0 0 1px color-mix(in srgb, var(--mp-lcd-fg) 40%, transparent); }
+#mp-app[data-cx="1"] .mpa-search:focus-within { border-color: var(--cx-ink); box-shadow: inset 0 0 14px var(--cx-vig, rgba(0, 0, 0, .7)), inset 0 0 0 1px color-mix(in srgb, var(--mp-lcd-fg) 40%, transparent); }
 /* (themes and the compact player are on the rail, F6 and F8: the bar's end holds the equalizer.
    V1's V2 key, which switches to the terminal, is left out wherever the terminal is on) */
 #mp-app[data-cx="1"] .mpc-strip > :is([data-act="theme"], [data-act="compact"]) { display: none; }
@@ -2834,7 +3023,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-rail {
   padding: 12px 0;
   overflow: hidden;
   border-right: 1px solid var(--cx-line2);
-  background: linear-gradient(90deg, color-mix(in srgb, #000 45%, var(--mp-shell-b)), color-mix(in srgb, #000 25%, var(--mp-shell-b)));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cx-kb, #000) 45%, var(--mp-shell-b)), color-mix(in srgb, var(--cx-kb, #000) 25%, var(--mp-shell-b)));
 }
 .cx-fk {
   --fk: var(--cx-hot);
@@ -2853,10 +3042,10 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-rail {
   background:
     linear-gradient(45deg, transparent calc(50% - .8px), var(--cx-line2) 50%, transparent calc(50% + .8px)) 100% 0 / 8px 8px no-repeat border-box,
     linear-gradient(45deg, transparent calc(50% - .8px), var(--cx-line2) 50%, transparent calc(50% + .8px)) 0 100% / 8px 8px no-repeat border-box,
-    linear-gradient(180deg, color-mix(in srgb, #fff 4%, var(--mp-shell-a)), color-mix(in srgb, #000 32%, var(--mp-shell-b)));
+    linear-gradient(180deg, color-mix(in srgb, #fff 4%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 32%, var(--mp-shell-b)));
   cursor: pointer;
 }
-.cx-fk-n { justify-self: start; padding-left: 5px; font: 8.5px/1 var(--cx-f-data); letter-spacing: .06em; color: var(--cx-faint); }
+.cx-fk-n { justify-self: start; padding-left: 5px; font: 8.5px/1 var(--cx-f-data); letter-spacing: .06em; color: var(--cx-dim); }
 .cx-fk-en { font: 400 15px/1 var(--cx-f-label); letter-spacing: .12em; padding: 3px 0 0 .12em; }
 .cx-fk-jp { font: 7.5px/1 var(--mp-f-jp); letter-spacing: 0; opacity: .6; white-space: nowrap; max-width: 42px; overflow: hidden; }
 .cx-fk .mp-led { position: absolute; top: 5px; right: 9px; width: 5px; height: 5px; }
@@ -2865,7 +3054,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-rail {
 .cx-fk:active { transform: translateY(1px); }
 .cx-fk[data-act="pl"], .cx-fk[data-act="vizbig"] { --fk: var(--cx-ink); }
 .cx-fk[data-on="1"] {
-  color: #fff;
+  color: var(--cx-hi, #fff);
   border-color: var(--fk);
   background:
     linear-gradient(45deg, transparent calc(50% - .8px), var(--fk) 50%, transparent calc(50% + .8px)) 100% 0 / 8px 8px no-repeat border-box,
@@ -2911,7 +3100,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpa-nav {
   padding: 12px 8px 12px 12px;
   border-right: 1px solid var(--cx-line2);
   background:
-    linear-gradient(90deg, color-mix(in srgb, #000 32%, var(--mp-shell-b)), color-mix(in srgb, #000 12%, var(--mp-shell-b)));
+    linear-gradient(90deg, color-mix(in srgb, var(--cx-kb, #000) 32%, var(--mp-shell-b)), color-mix(in srgb, var(--cx-kb, #000) 12%, var(--mp-shell-b)));
 }
 #mp-app[data-cx="1"] .mpa-nav-sec { height: 30px; gap: 8px; padding: 0 2px; }
 #mp-app[data-cx="1"] .mpa-nav-sec > span:first-child {
@@ -2928,7 +3117,7 @@ html[data-cx="1"] #mp-app :is(.mpa-nav, .mpp-head) .mp-grip {
   opacity: 1;
   background: repeating-linear-gradient(90deg, var(--cx-line2) 0 1px, transparent 1px 4px);
 }
-html[data-cx="1"] #mp-app .mpc-pl-count { font: 10.5px/1 var(--cx-f-data); color: var(--cx-dim); }
+html[data-cx="1"] #mp-app .mpc-pl-count { font: 10.5px/1 var(--cx-f-data); color: var(--cx-dim); opacity: 1; }
 #mp-app[data-cx="1"] .mpa-nav-list { margin-bottom: 8px; }
 #mp-app[data-cx="1"] .mpa-nav-item {
   position: relative;
@@ -2949,18 +3138,18 @@ html[data-cx="1"] #mp-app .mpc-pl-count { font: 10.5px/1 var(--cx-f-data); color
 #mp-app[data-cx="1"] .mpa-nav-item:hover svg { color: var(--cx-ink); }
 #mp-app[data-cx="1"] .mpa-nav-item[aria-current="true"],
 #mp-app[data-cx="1"] .mpa-nav-item[aria-current="true"]:hover {
-  color: var(--mp-lcd-bg);
+  color: var(--cx-on-ink, var(--mp-lcd-bg));
   background: var(--cx-ink);
   box-shadow: 0 0 14px color-mix(in srgb, var(--mp-lcd-fg) 30%, transparent);
   clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
   font-weight: 700;
 }
-#mp-app[data-cx="1"] .mpa-nav-item[aria-current="true"] :is(svg, .mp-jp) { color: var(--mp-lcd-bg); opacity: .75; }
+#mp-app[data-cx="1"] .mpa-nav-item[aria-current="true"] :is(svg, .mp-jp) { color: var(--cx-on-ink, var(--mp-lcd-bg)); opacity: .75; }
 /* RESET (shown once the playlists are reordered): a small key like the terminal's others,
    at the right end of the PLAYLISTS row. The ridges give way to it, so it stays inside the
    column at every width (the column narrows at 1279px and below). */
 #mp-app[data-cx="1"] .mpa-nav-sec .mp-grip { min-width: 0; }
-#mp-app[data-cx="1"] .mpa-pl-reset {
+#mp-app[data-cx="1"] .mpa-pl-reset, html[data-cx="1"] #mp-app .mpc-q-clear {
   --k: var(--cx-line2);
   height: 20px;
   margin-left: auto;
@@ -2971,12 +3160,12 @@ html[data-cx="1"] #mp-app .mpc-pl-count { font: 10.5px/1 var(--cx-f-data); color
   background:
     linear-gradient(135deg, transparent calc(50% - .8px), var(--k) 50%, transparent calc(50% + .8px)) 0 0 / 4px 4px no-repeat border-box,
     linear-gradient(135deg, transparent calc(50% - .8px), var(--k) 50%, transparent calc(50% + .8px)) 100% 100% / 4px 4px no-repeat border-box,
-    linear-gradient(180deg, color-mix(in srgb, #fff 5%, var(--mp-shell-a)), color-mix(in srgb, #000 30%, var(--mp-shell-b)));
+    linear-gradient(180deg, color-mix(in srgb, #fff 5%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 30%, var(--mp-shell-b)));
   font: 400 11px/1 var(--cx-f-label);
   letter-spacing: .16em;
   opacity: 1;
 }
-#mp-app[data-cx="1"] .mpa-pl-reset:hover { --k: color-mix(in srgb, var(--mp-lit) 80%, transparent); color: var(--cx-hot); }
+#mp-app[data-cx="1"] .mpa-pl-reset:hover, html[data-cx="1"] #mp-app .mpc-q-clear:hover { --k: color-mix(in srgb, var(--mp-lit) 80%, transparent); color: var(--cx-hot); }
 /* 1060-1279px wide, the column is at its narrowest: while RESET shows, the playlist count
    steps aside too (as the Japanese label does), so the row fits in every theme and lettering
    (Hazard's label tab is the widest). The drawer, in smaller windows, is wide enough. */
@@ -3012,7 +3201,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-ws {
   gap: 5px;
   height: 22px;
   padding: 2px 14px 0 8px;
-  color: var(--mp-lcd-bg);
+  color: var(--cx-on-hot, var(--mp-lcd-bg));
   background: var(--cx-hot);
   clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   letter-spacing: .16em;
@@ -3051,14 +3240,14 @@ html[data-cx="1"] #mp-app :is(.mpa-browser, .mpp-screen, .mpc-pl-list, .mpc-lcd)
     linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-frame, var(--cx-line)) 50%, transparent calc(50% + .8px)) 0 0 / var(--c) var(--c) no-repeat border-box,
     linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-frame, var(--cx-line)) 50%, transparent calc(50% + .8px)) 100% 100% / var(--c) var(--c) no-repeat border-box,
     var(--cx-glass) !important;
-  box-shadow: var(--cx-frame-glow, inset 0 0 0 transparent), inset 0 0 60px rgba(0, 0, 0, .55) !important;
+  box-shadow: var(--cx-frame-glow, inset 0 0 0 transparent), inset 0 0 60px var(--cx-vig, rgba(0, 0, 0, .55)) !important;
 }
 html[data-cx="1"] #mp-app .mpv-screen { background: #000 !important; }
 html[data-mp-mode] #mp-app[data-cx="1"] .mpa-browser { margin: 0; }
 
 /* ---- the library's list ---- */
 #mp-app[data-cx="1"] .mpb-head { border-bottom: 1px solid var(--cx-line); }
-#mp-app[data-cx="1"] .mpb-title { font-family: var(--cx-f-label); font-weight: 400; font-size: 24px; letter-spacing: .04em; text-transform: uppercase; color: #fff; padding-top: 4px; }
+#mp-app[data-cx="1"] .mpb-title { font-family: var(--cx-f-label); font-weight: 400; font-size: 24px; letter-spacing: .04em; text-transform: uppercase; color: var(--mp-lcd-hi, #fff); padding-top: 4px; }
 #mp-app[data-cx="1"] .mpb-title .tx { text-shadow: 0 0 14px color-mix(in srgb, var(--mp-lcd-fg) 45%, transparent); }
 #mp-app[data-cx="1"] .mpb-meta { font: 12px/1.2 var(--cx-f-data) !important; letter-spacing: .08em; color: var(--cx-dim); }
 #mp-app[data-cx="1"] .mpb-art { border-radius: 0; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
@@ -3068,13 +3257,13 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpa-browser { margin: 0; }
   letter-spacing: .28em;
   color: var(--cx-amb);
   border-bottom: 1px solid var(--cx-line);
-  background: color-mix(in srgb, #000 30%, transparent);
+  background: color-mix(in srgb, var(--cx-kl, #000) 30%, transparent);
 }
 #mp-app[data-cx="1"] .mpr { border-radius: 0; box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--mp-lcd-fg) 6%, transparent); }
 #mp-app[data-cx="1"] .mpr .n,
 #mp-app[data-cx="1"] .mpr .d { font-family: var(--cx-f-data); color: var(--cx-dim); }
 #mp-app[data-cx="1"] .mpr .a { color: var(--mp-lcd-soft); }
-#mp-app[data-cx="1"] .mpr .al { color: color-mix(in srgb, var(--mp-lcd-fg) 45%, var(--mp-lcd-bg)); }
+#mp-app[data-cx="1"] .mpr .al { color: var(--cx-al, color-mix(in srgb, var(--mp-lcd-fg) 62%, var(--mp-lcd-bg))); }
 #mp-app[data-cx="1"] .mpr-art { border-radius: 0; }
 #mp-app[data-cx="1"] .mpr:hover {
   background: linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 14%, transparent), transparent 75%);
@@ -3088,7 +3277,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .mpa-browser { margin: 0; }
   background: linear-gradient(90deg, color-mix(in srgb, var(--mp-lit) 26%, transparent), transparent 80%);
   box-shadow: inset 3px 0 0 var(--cx-hot);
 }
-#mp-app[data-cx="1"] .mpr[data-cur="1"] .t { color: #fff; text-shadow: 0 0 10px var(--cx-hot); }
+#mp-app[data-cx="1"] .mpr[data-cur="1"] .t { color: var(--mp-lcd-hi, #fff); text-shadow: 0 0 10px var(--cx-hot); }
 #mp-app[data-cx="1"] .mpr[data-cur="1"] .n { color: var(--cx-hot); }
 #mp-app[data-cx="1"] .mpr-key { border-radius: 0; }
 #mp-app[data-cx="1"] .mpg-tile img {
@@ -3106,8 +3295,9 @@ html[data-cx="1"] #mp-app :is(.mpb-kanji, .mpc-pl-kanji, .mpl-kanji) {
   opacity: 1 !important;
 }
 /* the big cover header of an album or playlist */
-#mp-app[data-cx="1"] .mpa-browser[data-hero="1"] > * { --mpb-hero-t: 54px; }
-#mp-app[data-cx="1"] .mpa-browser[data-hero="1"] .mpb-title .tx { line-height: .98; padding-top: 4px; }
+#mp-app[data-cx="1"] .mpa-browser[data-hero="1"] > * { --mpb-hero-t: 54px; --mpb-tl: .98; --mpb-tp: 2px; }
+#mp-app[data-cx="1"] .mpa-browser[data-hero="1"] .mpb-title .tx { line-height: var(--mpb-tl); padding-top: 4px; }
+html[data-aero] #mp-app[data-cx="1"] .mpa-browser[data-hero="1"] > * { --mpb-hero-t: 34px; --mpb-tl: 1.14; --mpb-tp: 4px; }
 
 /* ---- the panels' strips (visualizer, lyrics, queue) ---- */
 html[data-cx="1"] #mp-app .mpp-head { height: 30px; gap: 6px; }
@@ -3132,7 +3322,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np {
   border-left: 1px solid var(--cx-line);
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--mp-lcd-fg) 5%, transparent), transparent 40%),
-    linear-gradient(180deg, color-mix(in srgb, #000 28%, var(--mp-shell-a)), color-mix(in srgb, #000 42%, var(--mp-shell-b)));
+    linear-gradient(180deg, color-mix(in srgb, var(--cx-ka, #000) 28%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 42%, var(--mp-shell-b)));
   box-shadow: inset 1px 0 0 rgba(0, 0, 0, .6);
 }
 .cx-np-top { flex: none; display: flex; flex-direction: column; gap: 9px; padding: 10px 16px 10px; min-width: 0; }
@@ -3239,7 +3429,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np {
   height: 13%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: radial-gradient(circle closest-side, var(--mp-shell-b) 0 30%, var(--cx-hot) 34% 44%, color-mix(in srgb, #000 55%, var(--mp-shell-b)) 48%);
+  background: radial-gradient(circle closest-side, var(--mp-shell-b) 0 30%, var(--cx-hot) 34% 44%, color-mix(in srgb, var(--cx-kb, #000) 55%, var(--mp-shell-b)) 48%);
   box-shadow: 0 0 0 1px var(--cx-line), 0 0 14px rgba(0, 0, 0, .9);
 }
 .cx-disc-l { font: 9.5px/1 var(--cx-f-data); letter-spacing: .1em; color: var(--cx-dim); white-space: nowrap; }
@@ -3250,15 +3440,20 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np {
 
 /* the names */
 .cx-np-names { display: grid; gap: 5px; min-width: 0; text-align: center; }
+/* (the title always has the room of its --tl lines, one-line names at the foot of
+   it: the keys below used to jump when the next song's name took two) */
 .cx-np-title {
+  --tl: 2;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: var(--tl);
+  min-height: calc(var(--tl) * 1lh + 4px);
+  align-content: end;
   overflow: hidden;
   font: 400 27px/1.02 var(--cx-f-label);
   letter-spacing: .03em;
   text-transform: uppercase;
-  color: #fff;
+  color: var(--cx-hi, #fff);
   padding-top: 4px;
   text-shadow: 0 0 14px color-mix(in srgb, var(--mp-lcd-fg) 55%, transparent);
   overflow-wrap: anywhere;
@@ -3278,9 +3473,9 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np {
 #mp-app[data-cx="1"] .cx-np-meta :is(.mpc-chip-bpm, .mpc-chip:not(.mpc-chip-state):not(.mpc-chip-key)) { display: none; }
 html[data-cx="1"] #mp-app .mpc-chip { border-radius: 0; font: 400 12px/1 var(--cx-f-label); letter-spacing: .18em; padding: 4px 7px 2px; }
 html[data-cx="1"] #mp-app .mpc-chip-state { font-family: var(--mp-f-jp); font-size: 10px; letter-spacing: .14em; padding: 3px 7px; }
-html[data-cx="1"] #mp-app[data-state="play"] .mpc-chip-state { color: var(--mp-lcd-bg); background: var(--cx-ink); border-color: var(--cx-ink); }
+html[data-cx="1"] #mp-app[data-state="play"] .mpc-chip-state { color: var(--cx-on-ink, var(--mp-lcd-bg)); background: var(--cx-ink); border-color: var(--cx-ink); }
 html[data-cx="1"] #mp-app .mpc-chip-key { color: var(--cx-hot); border-color: var(--cx-hot); }
-html[data-cx="1"] #mp-app .mpc-chip-key:hover { color: var(--mp-lcd-bg); background: var(--cx-hot); }
+html[data-cx="1"] #mp-app .mpc-chip-key:hover { color: var(--cx-on-hot, var(--mp-lcd-bg)); background: var(--cx-hot); }
 
 /* the clock display */
 #mp-app[data-cx="1"] .cx-np-clock .mpc-clock {
@@ -3352,7 +3547,7 @@ html[data-cx="1"] #mp-app .mp-slider::before {
   border: 1px solid var(--cx-line2);
   background:
     repeating-linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 10%, transparent) 0 3px, transparent 3px 5px),
-    color-mix(in srgb, #000 55%, var(--mp-lcd-bg));
+    color-mix(in srgb, var(--cx-kl, #000) 55%, var(--mp-lcd-bg));
   box-shadow: none;
 }
 html[data-cx="1"] #mp-app .mp-slider-fill {
@@ -3408,7 +3603,7 @@ html[data-cx="1"] #mp-app .mpc-row { height: 26px; contain-intrinsic-size: auto 
 html[data-cx="1"] #mp-app .mpc-row:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 14%, transparent), transparent 80%); }
 html[data-cx="1"] #mp-app .mpc-row[data-sel="1"] { background: linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 24%, transparent), transparent 85%); box-shadow: inset 2px 0 0 var(--cx-ink); }
 html[data-cx="1"] #mp-app .mpc-row[data-cur="1"] { background: linear-gradient(90deg, color-mix(in srgb, var(--mp-lit) 28%, transparent), transparent 85%); box-shadow: inset 3px 0 0 var(--cx-hot); }
-html[data-cx="1"] #mp-app .mpc-row[data-cur="1"] .t { color: #fff; text-shadow: 0 0 9px var(--cx-hot); }
+html[data-cx="1"] #mp-app .mpc-row[data-cur="1"] .t { color: var(--mp-lcd-hi, #fff); text-shadow: 0 0 9px var(--cx-hot); }
 html[data-cx="1"] #mp-app .mpc-pl-total { font: 11px/1 var(--cx-f-data); color: var(--cx-dim); }
 html[data-cx="1"] #mp-app .mpc-pl-foot { padding-top: 8px; }
 
@@ -3436,7 +3631,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-tl {
     repeating-linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 45%, transparent) 0 1px, transparent 1px 10%) 0 100% / 100% 6px no-repeat,
     repeating-linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 16%, transparent) 0 1px, transparent 1px 2%) 0 100% / 100% 3px no-repeat,
     repeating-linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 7%, transparent) 0 3px, transparent 3px 5px),
-    color-mix(in srgb, #000 55%, var(--mp-lcd-bg));
+    color-mix(in srgb, var(--cx-kl, #000) 55%, var(--mp-lcd-bg));
 }
 #mp-app[data-cx="1"] .cx-tl-track .mp-slider-fill {
   left: 2px;
@@ -3462,7 +3657,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-tl {
   transform: translateX(-50%);
   padding: 2px 5px 1px;
   font: 10px/1 var(--cx-f-data);
-  color: var(--mp-lcd-bg);
+  color: var(--cx-on-hot, var(--mp-lcd-bg));
   background: var(--cx-hot);
   white-space: nowrap;
 }
@@ -3563,7 +3758,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-tl {
 html[data-cx="1"] #mp-app .mpl-line { padding: 5px 0; font-size: 16px; line-height: 1.3; opacity: .32; }
 html[data-cx="1"] #mp-app .mpl-line[data-on="1"] {
   opacity: 1;
-  color: #fff;
+  color: var(--mp-lcd-hi, #fff);
   filter: none;
   text-shadow: 0 0 14px color-mix(in srgb, var(--mp-lcd-fg) 60%, transparent);
 }
@@ -3636,12 +3831,12 @@ html[data-cx="1"] #mp-app .mpl-credit { font-family: var(--cx-f-data); letter-sp
   border-top: 1px solid var(--cx-line2);
 }
 .cx-stat { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.cx-stat > span { font: 400 11.5px/1 var(--cx-f-label); letter-spacing: .2em; color: var(--cx-faint); padding-top: 2px; }
+.cx-stat > span { font: 400 11.5px/1 var(--cx-f-label); letter-spacing: .2em; color: var(--cx-dim); padding-top: 2px; }
 .cx-stat > b { font: 400 10.5px/1 var(--cx-f-data); color: var(--cx-dim); text-align: right; min-width: 34px; }
 .cx-stat > i {
   height: 5px;
   background:
-    repeating-linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 75%, transparent) 0 2px, transparent 2px 4px) 0 0 / calc(var(--f, 0) * 100%) 100% no-repeat,
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--cx-ink) 75%, transparent) 0 2px, transparent 2px 4px) 0 0 / calc(var(--f, 0) * 100%) 100% no-repeat,
     repeating-linear-gradient(90deg, var(--cx-line2) 0 2px, transparent 2px 4px);
 }
 
@@ -3658,16 +3853,24 @@ html[data-cx="1"] .mp-panel {
     linear-gradient(180deg, var(--mp-shell-a), var(--mp-shell-b));
   box-shadow: 0 30px 80px rgba(0, 0, 0, .7), 0 0 0 1px rgba(0, 0, 0, .6);
 }
-html[data-cx="1"] .mp-panel-head { height: 44px; border-bottom: 1px solid var(--cx-line); box-shadow: none; background: color-mix(in srgb, #000 30%, transparent); }
+html[data-cx="1"] .mp-panel-head { height: 44px; border-bottom: 1px solid var(--cx-line); box-shadow: none; background: color-mix(in srgb, var(--cx-ka, #000) 30%, transparent); }
 html[data-cx="1"] .mp-panel-title {
   padding: 4px 16px 1px 10px;
   font: 400 15px/1 var(--cx-f-label);
   letter-spacing: .3em;
-  color: var(--mp-lcd-bg);
+  color: var(--cx-on-hot, var(--mp-lcd-bg));
   background: var(--cx-hot);
   clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
 }
 html[data-cx="1"] .mp-panel-title-jp { color: var(--cx-faint); opacity: 1; }
+/* (its two tabs: the open one wears the title's bright flag, the other waits as plain letters) */
+html[data-cx="1"] .mp-tabs { gap: 14px; margin-left: 0; }
+html[data-cx="1"] .mp-tab, html[data-cx="1"] .mp-tab[aria-selected="true"] { height: 100%; padding: 0; gap: 8px; border: 0; border-radius: 0; color: inherit; background: none; box-shadow: none; }
+html[data-cx="1"] .mp-tab .mp-panel-title { margin: 0; }
+html[data-cx="1"] .mp-tab .mp-panel-title-jp { margin: 0; }
+html[data-cx="1"] .mp-tab[aria-selected="false"] .mp-panel-title { color: var(--cx-dim); background: color-mix(in srgb, var(--mp-shell-text) 8%, transparent); }
+html[data-cx="1"] .mp-tab[aria-selected="false"]:hover .mp-panel-title { color: var(--cx-hot); }
+html[data-cx="1"] .mp-tab[aria-selected="true"] .mp-panel-title-jp { color: var(--cx-dim); }
 html[data-cx="1"] .mp-panel .mp-grip { height: 5px; border-radius: 0; opacity: 1; background: repeating-linear-gradient(90deg, var(--cx-line2) 0 1px, transparent 1px 4px); }
 html[data-cx="1"] .mp-panel-sub > span:first-child { font: 400 14px/1 var(--cx-f-label); letter-spacing: .3em; color: var(--cx-amb); padding-top: 3px; }
 html[data-cx="1"] .mp-panel-sub > span:first-child::before { content: "// "; letter-spacing: .05em; color: var(--cx-faint); }
@@ -3677,7 +3880,7 @@ html[data-cx="1"] .mp-panel .mp-key {
   border-radius: 0 !important;
   border: 1px solid var(--k) !important;
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-  background: linear-gradient(180deg, color-mix(in srgb, #fff 5%, var(--mp-shell-a)), color-mix(in srgb, #000 30%, var(--mp-shell-b))) !important;
+  background: linear-gradient(180deg, color-mix(in srgb, #fff 5%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 30%, var(--mp-shell-b))) !important;
   box-shadow: none !important;
 }
 html[data-cx="1"] .mp-panel .mp-key:hover { --k: var(--cx-hot); color: var(--cx-hot) !important; filter: none; }
@@ -3690,11 +3893,11 @@ html[data-cx="1"] .mp-swatch[aria-pressed="true"] {
   border-color: var(--cx-hot);
   background: color-mix(in srgb, var(--mp-lit) 10%, var(--mp-lcd-bg));
   box-shadow: inset 0 0 18px color-mix(in srgb, var(--mp-lit) 25%, transparent);
-  color: #fff;
+  color: var(--mp-lcd-hi, #fff);
 }
 html[data-cx="1"] .mp-swatch-en { font: 400 15px/1 var(--cx-f-label); letter-spacing: .12em; text-transform: uppercase; padding-top: 2px; }
 html[data-cx="1"] .mp-opt { border-top-color: var(--cx-line2); }
-html[data-cx="1"] .mp-switch { border-radius: 0; border-color: var(--cx-line2); background: color-mix(in srgb, #000 50%, var(--mp-shell-b)); box-shadow: none; }
+html[data-cx="1"] .mp-switch { border-radius: 0; border-color: var(--cx-line2); background: color-mix(in srgb, var(--cx-kb, #000) 50%, var(--mp-shell-b)); box-shadow: none; }
 html[data-cx="1"] .mp-switch::after { border-radius: 0; background: linear-gradient(180deg, color-mix(in srgb, #fff 12%, var(--mp-shell-a)), var(--mp-shell-b)); border-color: var(--cx-line2); }
 html[data-cx="1"] .mp-opt[aria-checked="true"] .mp-switch { border-color: var(--cx-hot); box-shadow: inset 0 0 10px color-mix(in srgb, var(--mp-lit) 35%, transparent); }
 html[data-cx="1"] .mp-panel .mp-led { border-radius: 0; }
@@ -3707,9 +3910,9 @@ html[data-cx="1"] #mp-menu {
   background:
     linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 0 0 / 10px 10px no-repeat border-box,
     linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 100% 100% / 10px 10px no-repeat border-box,
-    color-mix(in srgb, #000 25%, var(--mp-lcd-bg));
+    color-mix(in srgb, var(--cx-kl, #000) 25%, var(--mp-lcd-bg));
 }
-html[data-cx="1"] .mpm-title { font-family: var(--cx-f-label); font-weight: 400; font-size: 16px; letter-spacing: .05em; text-transform: uppercase; color: #fff; padding-top: 3px; }
+html[data-cx="1"] .mpm-title { font-family: var(--cx-f-label); font-weight: 400; font-size: 16px; letter-spacing: .05em; text-transform: uppercase; color: var(--mp-lcd-hi, #fff); padding-top: 3px; }
 html[data-cx="1"] .mpm-item { border-radius: 0; }
 html[data-cx="1"] .mpm-item:hover:not(:disabled),
 html[data-cx="1"] .mpm-item:focus-visible { background: linear-gradient(90deg, color-mix(in srgb, var(--mp-lit) 30%, transparent), transparent 90%); box-shadow: inset 2px 0 0 var(--cx-hot); }
@@ -3726,7 +3929,7 @@ html[data-cx="1"][data-mp-mode="compact"] .mpc-strip {
   height: 38px;
   border-bottom: 1px solid var(--cx-line);
   box-shadow: 0 8px 20px -14px color-mix(in srgb, var(--mp-lcd-fg) 50%, transparent);
-  background: linear-gradient(180deg, color-mix(in srgb, #000 22%, var(--mp-shell-a)), color-mix(in srgb, #000 42%, var(--mp-shell-b)));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cx-ka, #000) 22%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 42%, var(--mp-shell-b)));
 }
 html[data-cx="1"][data-mp-mode="compact"] .mpc-logo { border-radius: 0; clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
 html[data-cx="1"][data-mp-mode="compact"] .mpc-brand { font: 400 14px/1 var(--cx-f-label); letter-spacing: .3em; padding-top: 3px; color: var(--cx-text); }
@@ -3792,8 +3995,8 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
   background:
     linear-gradient(45deg, transparent calc(50% - .8px), var(--cx-line2) 50%, transparent calc(50% + .8px)) 100% 0 / 8px 8px no-repeat border-box,
     linear-gradient(45deg, transparent calc(50% - .8px), var(--cx-line2) 50%, transparent calc(50% + .8px)) 0 100% / 8px 8px no-repeat border-box,
-    color-mix(in srgb, #000 50%, var(--mp-lcd-bg));
-  box-shadow: inset 0 0 12px rgba(0, 0, 0, .6);
+    color-mix(in srgb, var(--cx-kl, #000) 50%, var(--mp-lcd-bg));
+  box-shadow: inset 0 0 12px var(--cx-vig, rgba(0, 0, 0, .6));
 }
 .cx-eq[data-eq="0"] > :not(.cx-eq-bpm) { display: none; }
 .cx-eq-bpm {
@@ -3805,7 +4008,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
   border-right: 1px solid var(--cx-line2);
   font: 400 12px/1 var(--cx-f-label);
   letter-spacing: .2em;
-  color: var(--cx-faint);
+  color: var(--cx-dim);
   white-space: nowrap;
 }
 .cx-eq-bpm > span { padding-top: 2px; }
@@ -3890,7 +4093,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
   background:
     linear-gradient(45deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 100% 0 / 12px 12px no-repeat border-box,
     linear-gradient(45deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 0 100% / 12px 12px no-repeat border-box,
-    linear-gradient(180deg, color-mix(in srgb, #000 24%, var(--mp-shell-a)), color-mix(in srgb, #000 44%, var(--mp-shell-b)));
+    linear-gradient(180deg, color-mix(in srgb, var(--cx-ka, #000) 24%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 44%, var(--mp-shell-b)));
   box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 5%, transparent);
 }
 .cx-eqp-head { display: flex; align-items: center; gap: 8px; height: 22px; white-space: nowrap; }
@@ -3904,7 +4107,7 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
   min-width: 58px;
   padding: 2px 9px 0 8px;
   border: 1px solid var(--cx-line2);
-  background: color-mix(in srgb, #000 40%, var(--mp-lcd-bg));
+  background: color-mix(in srgb, var(--cx-kl, #000) 40%, var(--mp-lcd-bg));
   font: 400 13px/1 var(--cx-f-label);
   letter-spacing: .2em;
   color: var(--cx-dim);
@@ -3919,8 +4122,8 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
   grid-template-columns: 26px 40px repeat(10, minmax(0, 1fr));
   padding: 9px 8px 7px 4px;
   border: 1px solid var(--cx-line2);
-  background: var(--cx-scan), color-mix(in srgb, #000 55%, var(--mp-lcd-bg));
-  box-shadow: inset 0 0 16px rgba(0, 0, 0, .7);
+  background: var(--cx-scan), color-mix(in srgb, var(--cx-kl, #000) 55%, var(--mp-lcd-bg));
+  box-shadow: inset 0 0 16px var(--cx-vig, rgba(0, 0, 0, .7));
   transition: opacity .2s ease;
 }
 .cx-eqp:not([data-on="1"]) .cx-eqp-faders { opacity: .62; }
@@ -4016,8 +4219,8 @@ html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay .mpp-lyr { flex: 1.1 1 0; }
 html[data-mp-mode] #mp-app[data-cx="1"] .mpc-pl { container-type: size; overflow: clip; }
 #mp-app[data-cx="1"] :is(.cx-np-top, .mpa-nav) > .mp-ar { grid-area: auto; }
 html[data-cx="1"] #mp-app .mp-ar-queue { border-radius: 0; clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
-/* the queue's own picture shows through its display */
-html[data-cx="1"] #mp-app[data-cx="1"][data-ar-queue] .mpc-pl > .mpc-pl-list {
+/* the queue's own picture shows through its display (in the compact player, too) */
+html[data-cx="1"] #mp-app[data-ar-queue] .mpc-pl > .mpc-pl-list {
   background:
     linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 0 0 / var(--c) var(--c) no-repeat border-box,
     linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 100% 100% / var(--c) var(--c) no-repeat border-box !important;
@@ -4025,15 +4228,15 @@ html[data-cx="1"] #mp-app[data-cx="1"][data-ar-queue] .mpc-pl > .mpc-pl-list {
 }
 /* the picture behind the whole player */
 html[data-mp-mode] #mp-app[data-cx="1"][data-photo] .mpc-strip { background: color-mix(in srgb, var(--mp-shell-b) 55%, transparent); }
-html[data-mp-mode] #mp-app[data-cx="1"][data-photo] .cx-rail { background: color-mix(in srgb, #000 38%, transparent); }
-html[data-mp-mode] #mp-app[data-cx="1"][data-photo] .mpa-nav { background: color-mix(in srgb, #000 24%, transparent); }
-html[data-mp-mode] #mp-app[data-cx="1"][data-photo] .cx-np { background: color-mix(in srgb, #000 30%, transparent); }
-html[data-cx="1"] #mp-app[data-cx="1"][data-photo] :is(.mpa-browser, .mpp-screen:not(.mpv-screen), .mpc-pl-list, .mpc-lcd) {
+html[data-mp-mode] #mp-app[data-cx="1"][data-photo] .cx-rail { background: color-mix(in srgb, var(--cx-kb, #000) 38%, transparent); }
+html[data-mp-mode] #mp-app[data-cx="1"][data-photo] .mpa-nav { background: color-mix(in srgb, var(--cx-kb, #000) 24%, transparent); }
+html[data-mp-mode] #mp-app[data-cx="1"][data-photo] .cx-np { background: color-mix(in srgb, var(--cx-kb, #000) 30%, transparent); }
+html[data-cx="1"] #mp-app[data-photo] :is(.mpa-browser, .mpp-screen:not(.mpv-screen), .mpc-pl-list, .mpc-lcd) {
   background:
     linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 0 0 / var(--c) var(--c) no-repeat border-box,
     linear-gradient(135deg, transparent calc(50% - .8px), var(--cx-line) 50%, transparent calc(50% + .8px)) 100% 100% / var(--c) var(--c) no-repeat border-box,
     rgba(var(--mp-lcd-bg-rgb), var(--mp-glass, .75)) !important;
-  box-shadow: inset 0 0 40px rgba(0, 0, 0, .35) !important;
+  box-shadow: inset 0 0 40px var(--cx-vig, rgba(0, 0, 0, .35)) !important;
   -webkit-backdrop-filter: blur(9px);
   backdrop-filter: blur(9px);
 }
@@ -4047,7 +4250,7 @@ html[data-cx="1"] #mp-app[data-cx="1"][data-ar-top] .cx-np-top .mpc-lcd {
   backdrop-filter: blur(9px);
 }
 /* (no second blur over a picture that is blurred a lot already) */
-html[data-cx="1"] #mp-app[data-cx="1"][data-photo-soft] :is(.mpa-browser, .mpp-screen:not(.mpv-screen), .mpc-pl-list, .mpc-lcd),
+html[data-cx="1"] #mp-app[data-photo-soft] :is(.mpa-browser, .mpp-screen:not(.mpv-screen), .mpc-pl-list, .mpc-lcd),
 html[data-cx="1"] #mp-app[data-cx="1"][data-ar-top-soft] .cx-np-top .mpc-lcd { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* lettering the theme picks for itself takes over from the terminal's */
 html[data-cx="1"][data-mp-ownfont*="l"] { --cx-f-data: var(--mp-f-mono); }
@@ -4086,7 +4289,7 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
     display: none;
     box-shadow: 1px 0 0 var(--cx-line), 24px 0 48px rgba(0, 0, 0, .7);
     background:
-      linear-gradient(90deg, color-mix(in srgb, #000 40%, var(--mp-shell-b)), color-mix(in srgb, #000 22%, var(--mp-shell-b)));
+      linear-gradient(90deg, color-mix(in srgb, var(--cx-kb, #000) 40%, var(--mp-shell-b)), color-mix(in srgb, var(--cx-kb, #000) 22%, var(--mp-shell-b)));
   }
   html[data-mp-mode] #mp-app[data-cx="1"][data-cxdir="1"] .mpa-nav { display: flex; animation: cx-dir-in .2s steps(5, end); }
   .cx-ws-jp { display: none; }
@@ -4125,7 +4328,7 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
     border-bottom: 1px solid var(--cx-line);
     background:
       linear-gradient(90deg, color-mix(in srgb, var(--mp-lcd-fg) 5%, transparent), transparent 40%),
-      linear-gradient(180deg, color-mix(in srgb, #000 28%, var(--mp-shell-a)), color-mix(in srgb, #000 42%, var(--mp-shell-b)));
+      linear-gradient(180deg, color-mix(in srgb, var(--cx-ka, #000) 28%, var(--mp-shell-a)), color-mix(in srgb, var(--cx-kb, #000) 42%, var(--mp-shell-b)));
   }
   .cx-np-head { grid-area: head; }
   .cx-disc { grid-area: disc; --d: 118px; margin: 0; align-self: center; }
@@ -4187,7 +4390,7 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
   }
   .cx-np-head, .cx-np-meta { display: none; }
   .cx-disc { --d: 92px; }
-  .cx-np-title { font-size: 19px; -webkit-line-clamp: 1; }
+  .cx-np-title { font-size: 19px; --tl: 1; }
   #mp-app[data-cx="1"] .cx-np-clock .mpc-clock { height: 46px; }
   #mp-app[data-cx="1"] .cx-np-clock .mpc-time { font-size: 32px; }
   html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-bay { height: clamp(110px, calc(100vh - 540px), 30vh); }
@@ -4217,7 +4420,7 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
 @media (min-width: 860px) and (max-height: 700px) {
   #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-top { gap: 5px 12px; padding-top: 8px; padding-bottom: 9px; }
   #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-disc { --d: 96px; }
-  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-title { font-size: 18px; -webkit-line-clamp: 1; }
+  #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-title { font-size: 18px; --tl: 1; }
   #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-clock { height: 42px; }
   #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-time { font-size: 28px; }
   #mp-app[data-cx="1"]:is([data-viz="1"][data-lyr="1"], [data-viz="1"][data-pl="1"], [data-lyr="1"][data-pl="1"]) .cx-np-clock .mpc-viz { height: 22px; }
@@ -4238,7 +4441,7 @@ html[data-cx="1"][data-mp-ownfont*="u"] { --cx-f-label: var(--mp-f-ui); }
   html[data-mp-mode] #mp-app[data-cx="1"] .cx-np-top { grid-template-areas: "disc names clock" "disc meta ctl"; gap: 5px 14px; padding-top: 8px; padding-bottom: 8px; }
   .cx-np-head { display: none; }
   .cx-disc { --d: 92px; }
-  .cx-np-title { font-size: 19px; -webkit-line-clamp: 1; }
+  .cx-np-title { font-size: 19px; --tl: 1; }
   #mp-app[data-cx="1"] .cx-np-meta .mpc-album { display: none; }
   #mp-app[data-cx="1"] .cx-np-clock .mpc-clock { height: 44px; }
   #mp-app[data-cx="1"] .cx-np-clock .mpc-time { font-size: 30px; }
@@ -4361,7 +4564,7 @@ html[data-cx="1"][data-mp-mode="compact"][data-mp-theme="noir"] #mp-app {
 }
 html[data-mp-theme="noir"] #mp-app[data-cx="1"] :is(.mpb-title .tx, .cx-np-title) {
   color: transparent;
-  background: linear-gradient(180deg, #e8f7ff 0%, #ffffff 38%, #ff5fd2 49%, #2a0f7a 51%, #7d5cff 72%, #ffd6f6 100%);
+  background: linear-gradient(180deg, #e8f7ff 0%, #ffffff 38%, #ff7ddb 49%, #8f63ff 51%, #bda4ff 72%, #ffe3fa 100%);
   -webkit-background-clip: text;
   background-clip: text;
   text-shadow: none;
@@ -4715,7 +4918,7 @@ html[data-cp][data-mp-theme="noir"] {
   --cp-brand: #ffd6f6;
   --cp-brand-glow: 0 0 8px rgba(255, 63, 216, .9), 0 0 22px rgba(255, 63, 216, .5);
   --cp-title: transparent;
-  --cp-title-fill: linear-gradient(180deg, #e8f7ff 0%, #ffffff 38%, #ff5fd2 49%, #2a0f7a 51%, #7d5cff 72%, #ffd6f6 100%);
+  --cp-title-fill: linear-gradient(180deg, #e8f7ff 0%, #ffffff 38%, #ff7ddb 49%, #8f63ff 51%, #bda4ff 72%, #ffe3fa 100%);
   --cp-title-glow: none;
 }
 html[data-cp][data-mp-theme="noir"] .mpb-title .tx { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 12px rgba(255, 63, 216, .55)); }
@@ -4799,8 +5002,8 @@ html[data-aero] {
 
   /* Vocalo: teal glass, pink for what plays */
   --ae-ink: #17393d;
-  --ae-dim: rgba(23, 57, 61, .64);
-  --ae-faint: rgba(23, 57, 61, .38);
+  --ae-dim: rgba(23, 57, 61, .78);
+  --ae-faint: rgba(23, 57, 61, .6);
   --ae-hd: #0d8a89;                               /* the pixel headings, outlined in --ae-stk-c */
   --ae-stk-c: #fff;
   --ae-acc: #19b3aa;
@@ -4872,8 +5075,8 @@ html[data-aero] {
 /* Ramune: soda blue and sakura pink, a little sun in the glass */
 html[data-aero][data-mp-theme="ramune"] {
   --ae-ink: #27445e;
-  --ae-dim: rgba(39, 68, 94, .64);
-  --ae-faint: rgba(39, 68, 94, .38);
+  --ae-dim: rgba(39, 68, 94, .8);
+  --ae-faint: rgba(39, 68, 94, .62);
   --ae-hd: #2a8fc4;
   --ae-acc: #3aaee0;
   --ae-acc-hi: #b4e8ff;
@@ -4903,8 +5106,8 @@ html[data-aero][data-mp-theme="ramune"] {
 /* Nightcore: purple glass at night, neon pink and cyan */
 html[data-aero][data-mp-theme="nightcore"] {
   --ae-ink: #f6edff;
-  --ae-dim: rgba(236, 222, 255, .68);
-  --ae-faint: rgba(236, 222, 255, .4);
+  --ae-dim: rgba(236, 222, 255, .76);
+  --ae-faint: rgba(236, 222, 255, .56);
   --ae-hd: #ffffff;
   --ae-stk-c: #2a0b55;
   --ae-acc: #3de8ff;
@@ -5020,8 +5223,9 @@ html[data-aero][data-mp-mode] #mp-app.mp-ui :is(.mpa-nav, .cx-np)::before {
   border-radius: 0 0 50% 50% / 0 0 24px 24px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0));
   pointer-events: none;
-  z-index: 0;
+  z-index: -1;
 }
+html[data-aero][data-mp-mode] #mp-app.mp-ui :is(.mpa-nav, .cx-np) { isolation: isolate; }
 html[data-aero][data-mp-theme="nightcore"][data-mp-mode] #mp-app.mp-ui :is(.mpa-nav, .cx-np)::before { background: linear-gradient(180deg, rgba(190, 140, 255, .18), rgba(190, 140, 255, 0)); }
 
 /* ---- keys: glossy jelly in a pixel frame ---- */
@@ -5115,7 +5319,7 @@ html[data-aero] #mp-app.mp-ui .cx-np-head .cx-lbl::after {
   filter: drop-shadow(1px 0 0 var(--ae-stk-c)) drop-shadow(-1px 0 0 var(--ae-stk-c)) drop-shadow(0 1px 0 var(--ae-stk-c)) drop-shadow(0 -1px 0 var(--ae-stk-c));
 }
 html[data-aero] #mp-app.mp-ui .mpp-head > span:first-child::after { background: var(--ae-acc); -webkit-mask-image: var(--ae-s-note); mask-image: var(--ae-s-note); width: 12px; height: 16px; margin-top: -4px; }
-html[data-aero] #mp-app.mp-ui :is(.mpa-nav-sec, .mpp-head, .cx-np-head) .mp-jp { font-size: 10px; color: var(--ae-faint); }
+html[data-aero] #mp-app.mp-ui :is(.mpa-nav-sec, .mpp-head, .cx-np-head) .mp-jp { font-size: 10px; color: var(--ae-dim); }
 /* the rules: a dotted pixel line */
 html[data-aero][data-mp-mode] #mp-app :is(.mpa-nav, .mpp-head, .cx-np-head, .cx-ws-head, .mp-panel) :is(.mp-grip, .cx-rule) {
   height: 2px;
@@ -5134,12 +5338,12 @@ html[data-aero] #mp-app.mp-ui .cx-np-trk {
   letter-spacing: 0;
   text-transform: none;
   color: #fff;
-  background: var(--ae-acc);
+  background: var(--ae-acc-lo);
   box-shadow: 0 0 0 1px var(--ae-acc-lo);
   clip-path: none;
 }
 html[data-aero][data-mp-theme="nightcore"][data-mp-mode] #mp-app .mpc-pl-count,
-html[data-aero][data-mp-theme="nightcore"] #mp-app.mp-ui .cx-np-trk { color: #12042a; }
+html[data-aero][data-mp-theme="nightcore"] #mp-app.mp-ui .cx-np-trk { color: #12042a; background: var(--ae-acc); }
 
 /* ---- the title bar (the system bar) ---- */
 html[data-aero][data-mp-mode] #mp-app[data-cx="1"] .mpc-strip {
@@ -5447,7 +5651,7 @@ html[data-aero] #mp-app.mp-ui .mpa-nav-item {
   transition: background-color .1s;
 }
 html[data-aero] #mp-app.mp-ui .mpa-nav-item svg { color: var(--ae-acc); opacity: .9; }
-html[data-aero] #mp-app.mp-ui .mpa-nav-item .mp-jp { color: var(--ae-faint); }
+html[data-aero] #mp-app.mp-ui .mpa-nav-item .mp-jp { color: var(--ae-dim); }
 html[data-aero] #mp-app.mp-ui .mpa-nav-item:hover {
   color: var(--ae-ink);
   border-image: var(--ae-kf) 2 / 2px stretch;
@@ -5774,6 +5978,7 @@ html[data-aero] .ae-say span:nth-child(4) { color: var(--ae-acc-hi); }
 @keyframes ae-say { from { transform: translateX(0); } to { transform: translateX(calc(-100cqw - 100% - 12px)); } }
 @media (max-width: 859px) {
   html[data-aero] .ae-say { top: 4px; max-height: calc(100% - 8px); }      /* (the player is a bar across the window here) */
+  html[data-aero] #mp-app[data-slim="1"] .ae-say span { font-size: 12px; }
 }
 /* (no glitch here: the new name and cover fade in) */
 html[data-aero] .cx-np[data-glitch] :is(.cx-np-title, .cx-np-artist) { animation: ae-in .6s ease-out both; }
@@ -5790,6 +5995,7 @@ html[data-aero] .cx-np-title {
   color: var(--ae-ink);
   text-shadow: var(--ae-stk), 3px 4px 0 color-mix(in srgb, var(--ae-acc) 30%, transparent);
   padding-top: 0;
+  min-height: calc(var(--tl) * 1lh);
 }
 html[data-aero][data-mp-theme="nightcore"] .cx-np-title { color: #fff; text-shadow: var(--ae-stk), 0 0 14px rgba(255, 79, 210, .85); }
 html[data-aero] .cx-np-artist { font: 700 13.5px/1.3 var(--ae-f); letter-spacing: 0; text-transform: none; color: var(--ae-acc-lo); text-shadow: var(--ae-stk1); }
@@ -5945,7 +6151,7 @@ html[data-aero][data-mp-mode] #mp-app .mpc-pl-list { font: 12.5px/1 var(--ae-f);
 html[data-aero][data-mp-mode] #mp-app .mpc-row { border-radius: 0; }
 html[data-aero][data-mp-mode] #mp-app .mpc-row .n { color: var(--ae-faint); }
 html[data-aero][data-mp-mode] #mp-app .mpc-row .t { color: var(--ae-ink); }
-html[data-aero][data-mp-mode] #mp-app .mpc-row .d { color: var(--ae-dim); }
+html[data-aero][data-mp-mode] #mp-app .mpc-row .d { color: var(--ae-dim); opacity: 1; }
 html[data-aero][data-mp-mode] #mp-app .mpc-row:hover { background: var(--ae-hov); box-shadow: inset 0 0 0 1px var(--ae-hov-edge); }
 html[data-aero][data-mp-mode] #mp-app .mpc-row[data-sel="1"] { background: var(--ae-sel); box-shadow: inset 0 0 0 1px var(--ae-sel-edge); }
 html[data-aero][data-mp-mode] #mp-app .mpc-row[data-cur="1"] {
@@ -5954,7 +6160,7 @@ html[data-aero][data-mp-mode] #mp-app .mpc-row[data-cur="1"] {
 }
 html[data-aero][data-mp-theme="nightcore"][data-mp-mode] #mp-app .mpc-row[data-cur="1"] { background: linear-gradient(90deg, rgba(255, 79, 210, .4), rgba(255, 79, 210, .08)); }
 html[data-aero][data-mp-mode] #mp-app .mpc-row[data-cur="1"] .t { color: var(--ae-ink); font-weight: 700; text-shadow: none; }
-html[data-aero][data-mp-mode] #mp-app .mpc-pl-total { font: 400 8px/1 var(--ae-px); color: var(--ae-dim); }
+html[data-aero][data-mp-mode] #mp-app .mpc-pl-total { font: 400 8px/1 var(--ae-px); color: var(--ae-ink); }
 /* lyrics: the sung line in bold, outlined */
 html[data-aero][data-mp-mode] #mp-app .mpl-line { font-family: var(--ae-f); color: var(--ae-ink); opacity: .45; }
 html[data-aero][data-mp-mode] #mp-app .mpl-line[data-on="1"] { opacity: 1; color: var(--ae-acc-lo); font-weight: 700; box-shadow: none; background: none; }
@@ -6101,6 +6307,25 @@ html[data-aero][data-cx] .mp-panel-title {
 }
 html[data-aero][data-cx] .mp-panel-title-jp { font-family: var(--ae-f-jp); color: var(--ae-dim); }
 html[data-aero][data-cx] .mp-panel-head .mp-grip { visibility: hidden; }
+/* (the tabs of a property sheet: the open one is part of the white page under it) */
+html[data-aero][data-cx] .mp-tabs { align-self: flex-end; align-items: flex-end; gap: 2px; margin: 0; }
+html[data-aero][data-cx] #mp-panel-wrap .mp-tab {
+  height: 26px;
+  padding: 0 11px 2px;
+  gap: 6px;
+  border: 2px solid transparent;
+  border-bottom: 0;
+  border-image: var(--ae-wf) 2 2 0 2 / 2px 2px 0 2px stretch;
+  background: rgba(255, 255, 255, .34);
+}
+html[data-aero][data-cx] #mp-panel-wrap .mp-tab:hover { background: rgba(255, 255, 255, .58); }
+html[data-aero][data-cx] #mp-panel-wrap .mp-tab[aria-selected="true"] { height: 30px; margin-bottom: -2px; padding-bottom: 4px; background: #fff; position: relative; z-index: 1; }
+html[data-aero][data-mp-theme="nightcore"][data-cx] #mp-panel-wrap .mp-tab { background: rgba(200, 160, 255, .14); }
+html[data-aero][data-mp-theme="nightcore"][data-cx] #mp-panel-wrap .mp-tab:hover { background: rgba(200, 160, 255, .28); }
+html[data-aero][data-mp-theme="nightcore"][data-cx] #mp-panel-wrap .mp-tab[aria-selected="true"] { background: #120630; }
+html[data-aero][data-cx] #mp-panel-wrap .mp-tab .mp-panel-title { font-size: 12px; line-height: 14px; color: var(--ae-dim); text-shadow: none; background: none; }
+html[data-aero][data-cx] #mp-panel-wrap .mp-tab[aria-selected="true"] .mp-panel-title { color: var(--ae-acc-lo); }
+html[data-aero][data-mp-theme="nightcore"][data-cx] #mp-panel-wrap .mp-tab[aria-selected="true"] .mp-panel-title { color: var(--ae-go-hi); }
 /* close: a pink pixel key */
 html[data-aero][data-cx] #mp-panel-wrap .mp-panel .mp-key.mp-x {
   align-self: center;
@@ -6161,16 +6386,16 @@ html[data-aero][data-cx] .mp-hint { color: var(--ae-dim); font-family: var(--ae-
 html[data-aero][data-cx] .mp-kbd { border-radius: 0; border: 1px solid #9fb8bc; color: #234; background: linear-gradient(180deg, #fff, #e4eff0); box-shadow: 0 2px 0 #9fb4b8; font-family: var(--ae-px); font-size: 8px; }
 html[data-aero][data-cx] :is(.mp-user-msg, .mp-eq) { border-radius: 0; border-color: var(--ae-line); background: rgba(235, 250, 248, .8); color: var(--ae-ink); box-shadow: inset 0 1px 2px rgba(0, 40, 60, .12); font-family: var(--ae-f); }
 html[data-aero][data-mp-theme="nightcore"][data-cx] :is(.mp-user-msg, .mp-eq) { background: rgba(0, 0, 0, .35); }
-html[data-aero][data-cx] :is(.mp-eq-val, .mp-eq-f) { color: var(--ae-dim); font-family: var(--ae-px); font-size: 8px; }
-/* switches: a pixel pill and a square knob; pink while on */
+html[data-aero][data-cx] :is(.mp-eq-val, .mp-eq-f) { opacity: 1; color: var(--ae-dim); font-family: var(--ae-px); font-size: 8px; }
+/* switches: a pixel pill and a square knob; a quiet track while off, pink while on */
 html[data-aero][data-cx] #mp-panel-wrap .mp-switch {
   width: 40px;
   height: 20px;
   border-radius: 0;
   border: 2px solid transparent;
   border-image: var(--ae-wf) 2 / 2px stretch;
-  background: var(--ae-well);
-  box-shadow: none;
+  background: color-mix(in srgb, var(--ae-ink) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ae-ink) 46%, transparent);
   clip-path: var(--ae-cut1);
 }
 html[data-aero][data-cx] .mp-switch::after {
@@ -6180,11 +6405,13 @@ html[data-aero][data-cx] .mp-switch::after {
   height: 16px;
   border-radius: 0;
   border: 0;
-  background: linear-gradient(180deg, #fff 0 5px, var(--ae-key-hov) 5px);
+  background: linear-gradient(180deg, #fff 0 5px, var(--ae-knob, #e2f1f3) 5px);
   box-shadow: inset 0 0 0 1px var(--ae-edge), inset -2px -2px 0 0 rgba(0, 0, 0, .12);
 }
-html[data-aero][data-cx] .mp-opt[aria-checked="true"] .mp-switch {
+html[data-aero][data-mp-theme="nightcore"][data-cx] .mp-switch { --ae-knob: #d9c6ff; }
+html[data-aero][data-cx] #mp-panel-wrap .mp-opt[aria-checked="true"] .mp-switch {
   background: linear-gradient(180deg, rgba(255, 255, 255, .5) 0 4px, transparent 4px), linear-gradient(180deg, var(--ae-go), var(--ae-go-lo));
+  box-shadow: inset 0 0 0 1px var(--ae-go-lo);
 }
 html[data-aero][data-cx] .mp-opt[aria-checked="true"] .mp-switch::after { transform: translateX(20px); }
 html[data-aero][data-cx] .mp-switch .mp-led { display: none; }
@@ -6229,11 +6456,12 @@ html[data-aero][data-cx] .mpm-sub { color: var(--ae-dim); }
 html[data-aero][data-cx] .mpm-item { border-radius: 0; border: 2px solid transparent; color: var(--ae-ink); font-family: var(--ae-f); }
 html[data-aero][data-cx] .mpm-item:hover:not(:disabled),
 html[data-aero][data-cx] .mpm-item:focus-visible { color: var(--ae-ink); background: var(--ae-sel); border-image: var(--ae-kf-hov) 2 / 2px stretch; box-shadow: none; }
-html[data-aero][data-cx] .mpm-item svg { color: var(--ae-acc); }
+html[data-aero][data-cx] .mpm-item svg { color: var(--ae-acc-lo); }
+html[data-aero][data-mp-theme="nightcore"][data-cx] .mpm-item svg { color: var(--ae-acc); }
 html[data-aero][data-cx] .mpm-item .mp-jp { color: var(--ae-faint); }
 
 /* (the pixel lettering is set in capitals; the labels are measured before it loads, so none may wrap) */
-html[data-aero] :is(.mp-panel-title, .mpa-nav-sec > span:first-child, .mpp-head > span:first-child, .cx-lbl, .cx-ws-en, .cx-stat > span, .mpc-pl-count, .mp-panel-sub > span:first-child, .mpc-lib > span, .mpc-toggle > span, .cx-eq-name, .mpb-cols > span) { white-space: nowrap; }
+html[data-aero] :is(.mp-panel-title, .mpa-nav-sec > span:first-child, .mpp-head > span:first-child, .cx-lbl, .cx-ws-en, .cx-stat > span, .mpc-pl-count, .mp-panel-sub > span:first-child, .mpc-lib > span, .mpc-toggle > span, .cx-eq-name, .mpb-cols > button) { white-space: nowrap; }
 html[data-aero] :is(#mp-panel-wrap, #mp-menu, #mp-menu *, #mp-panel-wrap *):not(svg *):not(svg):not(.mp-panel):not(#mp-menu):not(.mp-key):not(.mp-swatch):not(.mp-switch) { clip-path: none !important; }
 
 /* ---- the classic layout (V1, and the compact player): the same glass on the same pixel art ---- */
@@ -6259,7 +6487,8 @@ html[data-aero][data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpa-nav { paddi
 html[data-aero][data-mp-mode] #mp-app:not([data-cx="1"]) .mpa-nav-sec { padding: 0 2px; gap: 6px; }
 html[data-aero][data-mp-mode] #mp-app:not([data-cx="1"]) .mpa-nav-sec .mp-grip { min-width: 8px; }
 html[data-aero][data-mp-mode] #mp-app:not([data-cx="1"]) .mpa-nav-foot .mp-btn-en { font: 400 12px/12px var(--ae-px); letter-spacing: 0; }
-html[data-aero][data-mp-mode] #mp-app:not([data-cx="1"]) .mpa-nav-foot .mp-btn-jp { font-family: var(--ae-f-jp); color: var(--ae-go); }
+html[data-aero][data-mp-mode] #mp-app:not([data-cx="1"]) .mpa-nav-foot .mp-btn-jp { font-family: var(--ae-f-jp); color: var(--ae-go-lo); }
+html[data-aero][data-mp-theme="nightcore"][data-mp-mode] #mp-app:not([data-cx="1"]) .mpa-nav-foot .mp-btn-jp { color: var(--ae-go-hi); }
 
 /* the song display and the clock: backlit LCDs, the same as the terminal's */
 html[data-aero][data-mp-mode] #mp-app:not([data-cx="1"]) .mpc-lcd { font-family: var(--ae-f); color: var(--ae-ink); }
@@ -6347,3 +6576,237 @@ html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec:has(.mpa-pl-reset:not([hidden
 html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) > :is(.mp-grip, .cx-rule) { display: none; }
 html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) > .mpa-pl-reset { margin-left: auto; }
 html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec > span:first-child { min-width: 0; overflow-x: clip; }
+
+/* ==========================================================================
+   Small windows: room for the list   (player.js, "small windows")
+   The list always gets about five songs. What makes way for it:
+     --mp-bay    how tall the panels under the list may be
+     data-slim   the player's own bar on one line
+     data-peek   the panels are folded; the one called up lies over the list
+   ========================================================================== */
+@media (max-width: 859px) {
+  html[data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpa-side { height: var(--mp-bay, 31vh); }
+  html[data-mp-mode="full"] #mp-app[data-cx="1"][data-fit] .cx-np-bay { height: var(--mp-bay, 34vh); }
+  /* (out of the way for the moment it takes to measure what is left) */
+  html[data-mp-mode="full"] #mp-app[data-fit-try]:not([data-cx="1"]) .mpa-side,
+  html[data-mp-mode="full"] #mp-app[data-fit-try][data-cx="1"] .cx-np-bay { position: absolute !important; }
+
+  /* a folded panel, up in the list's place */
+  html[data-mp-mode="full"] #mp-app[data-peek]:not([data-cx="1"]) .mpa-browser,
+  html[data-mp-mode="full"] #mp-app[data-peek][data-cx="1"] .cx-ws { visibility: hidden; }
+  html[data-mp-mode="full"] #mp-app[data-peek]:not([data-cx="1"]) .mpa-side { grid-area: browser; height: auto; }
+  html[data-mp-mode="full"] #mp-app[data-peek][data-fit][data-cx="1"] .cx-np-bay { grid-area: ws; height: auto; border-top: 0; }
+
+  /* ---- the terminal: disc, names, clock and keys on one line ---- */
+  html[data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] { grid-template-rows: 46px auto minmax(0, 1fr) auto 44px; }
+  html[data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] .cx-np-top {
+    grid-template-columns: auto minmax(0, 1fr) 176px 268px;
+    grid-template-areas: "disc names clock ctl";
+    gap: 0 14px;
+    padding: 7px 14px 7px 12px;
+  }
+  #mp-app[data-cx="1"][data-slim="1"] :is(.cx-np-head, .cx-np-meta) { display: none; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-disc { --d: 60px; margin: 0; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-names { align-self: center; gap: 3px; min-height: 0; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-title { font-size: 20px; --tl: 1; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-clock { height: 46px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-time { font-size: 32px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-viz { height: 24px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-controls { gap: 6px 10px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-transport .mp-key { height: 30px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-toggle { height: 22px; }
+  html[data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] .cx-ws { grid-template-rows: 0 minmax(0, 1fr); }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-ws-head { visibility: hidden; height: 0; padding: 0; border: 0; overflow: hidden; }
+  html[data-mp-mode="full"] #mp-app[data-slim="1"] .mpa-browser:not([data-hero="1"]) .mpb-head { min-height: 50px; padding: 6px 14px; }
+  html[data-mp-mode="full"] #mp-app[data-slim="1"] .mpa-browser:not([data-hero="1"]) .mpb-titles { gap: 2px; }
+  html[data-mp-mode="full"] #mp-app[data-slim="1"] .mpa-browser:not([data-hero="1"]) .mpb-art { width: 40px; height: 40px; }
+
+  /* ---- the classic player: a lower display, the keys on one line ---- */
+  html[data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) .mpc-deck { grid-template-columns: 128px minmax(0, 1fr); gap: 5px 8px; padding: 8px 10px; }
+  html[data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) .mpc-lcd { height: 42px; }
+  html[data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) .mpc-clock { grid-template-rows: minmax(0, 1fr); padding: 4px 9px; }
+  html[data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) .mpc-info { grid-template-rows: minmax(0, 1fr); padding: 4px 9px; }
+  html[data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) :is(.mpc-clock .mpc-viz, .mpc-info .mpc-meta, .mpc-info .mpc-art) { display: none; }
+}
+/* (between a third and a half of a screen: the line along the bottom tells the time) */
+@media (min-width: 600px) and (max-width: 799px) {
+  html[data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] .cx-np-top { grid-template-columns: auto minmax(0, 1fr) 268px; grid-template-areas: "disc names ctl"; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock { display: none; }
+}
+@media (min-width: 600px) and (max-width: 859px) {
+  html[data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) .mpc-controls { flex-wrap: nowrap; }
+  html[data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) .mpc-toggles { order: 0; flex: 1 1 auto; }
+}
+@media (max-width: 599px) {
+  html[data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] { grid-template-rows: 42px 46px auto minmax(0, 1fr) auto 44px; }
+  html[data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] .cx-np-top {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "disc names clock" "ctl ctl ctl";
+    gap: 7px 12px;
+  }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-disc { --d: 52px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock { width: 118px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-viz { display: none; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-clock { height: 40px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-time { font-size: 28px; }
+  #mp-app[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-controls { grid-template-columns: minmax(150px, 1fr) auto minmax(60px, .5fr); grid-template-areas: "tr tg vol"; }
+}
+/* ---- the Aero looks: the same line, in glass (smaller beads, a smaller orb) ---- */
+@media (max-width: 859px) {
+  html[data-aero][data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] { grid-template-rows: 50px auto minmax(0, 1fr) auto 46px; gap: 5px; padding: 6px 8px 6px 6px; }
+  html[data-aero][data-mp-mode] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-top { padding: 3px 10px 4px 6px; gap: 0 12px; grid-template-columns: auto minmax(0, 1fr) 266px; grid-template-areas: "disc names ctl"; }
+  html[data-aero] #mp-app[data-cx="1"][data-slim="1"] .cx-disc { --d: 58px; margin: 2px 6px; }
+  html[data-aero] #mp-app[data-cx="1"][data-slim="1"] .cx-np-names { gap: 1px; }
+  html[data-aero] #mp-app[data-cx="1"][data-slim="1"] .cx-np-title { font-size: 17px; }
+  html[data-aero] #mp-app[data-cx="1"][data-slim="1"] .cx-np-artist { font-size: 12.5px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-clock { height: 46px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-time { font-size: 32px; line-height: 32px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-controls { gap: 4px 10px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-transport { gap: 6px; padding: 2px 8px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-transport .mp-key { width: 28px; height: 28px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-transport svg { width: 13px; height: 13px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-transport [data-act="play"] { width: 38px; height: 38px; margin: -3px 2px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-transport [data-act="play"] svg { width: 17px; height: 17px; margin-left: 2px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-toggle { height: 22px; }
+  html[data-aero][data-mp-mode] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-ws { grid-template-rows: 0 minmax(0, 1fr); padding: 1px 2px; }
+}
+@media (min-width: 600px) and (max-width: 859px) {
+  html[data-aero] #mp-app[data-cx="1"][data-slim="1"] .cx-np-clock { display: none; }      /* (the bar at the foot tells the time) */
+}
+@media (max-width: 599px) {
+  html[data-aero][data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] { grid-template-rows: 48px 50px auto minmax(0, 1fr) auto 50px; }
+  html[data-aero][data-mp-mode] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-top { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "disc names clock" "ctl ctl ctl"; gap: 4px 10px; }
+  html[data-aero] #mp-app[data-cx="1"][data-slim="1"] .cx-disc { --d: 48px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-clock { height: 40px; }
+  html[data-aero] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-clock .mpc-time { font-size: 24px; line-height: 24px; }
+}
+/* ---- the terminal's function keys in a short window: all eight stay in reach ----
+   (the last one, F8 MIN, was below the edge of a window a quarter of the screen) */
+@media (min-width: 600px) and (max-height: 559px) {
+  html:not([data-aero])[data-mp-mode] #mp-app[data-cx="1"] .cx-rail { gap: 4px; padding: 7px 0; }
+  html:not([data-aero]) .cx-fk { height: 42px; grid-template-rows: 9px 1fr 9px; padding: 3px 0 4px; }
+}
+@media (min-width: 600px) and (max-height: 459px) {
+  html:not([data-aero]) .cx-fk { height: 31px; grid-template-rows: 8px 1fr; padding: 2px 0; }
+  html:not([data-aero]) .cx-fk-jp { display: none; }
+  html:not([data-aero]) .cx-fk-en { font-size: 13.5px; }
+}
+
+/* ---- the Japanese beside a label gives way when the label needs the room:
+   the whole word or none of it, and the label itself is never cut for it ---- */
+:is(.mpa-nav-item, .mpm-item, .mpa-nav-sec, .mpp-head, .cx-np-head, .mpb-title) > .mp-jp {
+  flex: 0 1000 auto;
+  min-width: 0;
+  height: 1.4em;
+  overflow: hidden;
+  line-height: 1.4;
+  white-space: normal;
+  word-break: keep-all;
+}
+:is(.mpa-nav-item, .mpm-item, .mpa-nav-sec, .mpp-head, .cx-np-head, .mpb-title) > .mp-jp::before { content: ""; display: inline-block; width: 1px; height: 1px; }
+.mpa-nav-item > .nm:has(+ .mp-jp), .mpm-item > .mpm-en:has(+ .mp-jp) { flex: 1 0 auto; max-width: 100%; }
+/* the Aero headings are set in wide pixel letters: their extras go sooner */
+@container (max-width: 400px) {
+  html[data-aero] #mp-app.mp-ui .mpp-viz .mpp-head > span:first-child::after { content: none; }
+}
+@container (max-width: 360px) {
+  html[data-aero] #mp-app .mpp-viz .mpp-head :is([data-act="vizprev"], [data-act="viznext"]) { display: none; }
+}
+@container (max-width: 320px) {
+  html[data-aero] #mp-app.mp-ui .mpp-viz .mpp-head > span:first-child { display: none; }
+}
+@container (max-width: 230px) {
+  html[data-aero][data-mp-mode] #mp-app .mpc-pl .mpp-head > .mpc-pl-count { display: none; }
+}
+@container (max-width: 190px) {
+  html[data-mp-mode] #mp-app .mpc-pl .mpp-head > .mpc-pl-count { display: none; }
+}
+@media (min-width: 860px) and (max-width: 1099px) {
+  html[data-aero][data-mp-mode] #mp-app .mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) > .mpc-pl-count { display: none; }
+}
+html[data-aero] #mp-app.mp-ui .mpa-nav-sec:has(.mpa-pl-reset:not([hidden])) > span:first-child::after { content: none; }
+
+/* ---- the terminal between a third and half of a screen: the names have a line of their
+   own across the bar (beside the clock they had 62px of it) ---- */
+@media (min-width: 600px) and (max-width: 719px) {
+  html[data-mp-mode] #mp-app[data-cx="1"][data-slim="0"] .cx-np-top {
+    grid-template-columns: auto minmax(0, 1fr) 266px;
+    grid-template-areas: "disc names names" "disc meta meta" "disc clock ctl";
+    gap: 7px 12px;
+  }
+  #mp-app[data-cx="1"][data-slim="0"] .cx-disc { --d: 98px; }
+  #mp-app[data-cx="1"][data-slim="0"] .cx-np-clock .mpc-time { font-size: 32px; }
+  #mp-app[data-cx="1"][data-slim="0"] .cx-np-head { display: none; }
+  #mp-app[data-cx="1"][data-slim="0"] .cx-np-title { --tl: 1; }
+  #mp-app[data-cx="1"][data-slim="0"] .cx-np-meta .mpc-meta { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
+  #mp-app[data-cx="1"][data-slim="0"] .cx-np-meta .mpc-album { min-width: 0; }
+  #mp-app[data-cx="1"][data-slim="0"] .cx-np-meta .mpc-chips { flex: none; }
+}
+/* (the Aero dock is wider: no room for the clock as well, and the bar at the foot tells the time) */
+@media (min-width: 600px) and (max-width: 699px) {
+  html[data-aero][data-mp-mode] #mp-app[data-cx="1"][data-slim="0"] .cx-np-top { grid-template-areas: "disc names names" "disc meta meta" "disc ctl ctl"; }
+  html[data-aero] #mp-app[data-cx="1"][data-slim="0"] .cx-np-clock { display: none; }
+}
+/* ---- a very narrow compact player: every key stays inside ---- */
+@media (max-width: 400px) {
+  html[data-mp-mode="compact"] .mpc-toggles { gap: 3px; }
+  html[data-mp-mode="compact"] .mpc-toggles .mp-grip { display: none; }
+  html[data-mp-mode="compact"] .mpc-toggles > [data-act="viz"] { margin-left: auto; }
+  html[data-mp-mode="compact"] #mp-app .mpc-toggles .mpc-toggle { padding: 0 6px 0 5px; gap: 4px; letter-spacing: .04em; }
+  html[data-mp-mode="compact"] #mp-app .mpc-pl-foot { gap: 5px; }
+  html[data-mp-mode="compact"] #mp-app .mpc-pl-keys { gap: 4px; }
+}
+
+/* ---- very narrow windows: everything on the deck still in its place ---- */
+/* SHUFFLE and REPEAT as signs (REPEAT with a 1 for "this song"), the keys of
+   the rail closer together, COMPACT without its word */
+@media (max-width: 479px) {
+  html[data-mp-mode="full"] #mp-app[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-toggle:has(> .mpc-tg-ic) { padding: 0 8px; }
+  html[data-mp-mode="full"] #mp-app[data-cx="1"][data-slim="1"] .mpc-toggle > .mpc-tg-ic { display: block; }
+  html[data-mp-mode="full"] #mp-app[data-cx="1"][data-slim="1"] .mpc-toggle > .mpc-tg-ic + span { display: none; }
+  html[data-mp-mode="full"] #mp-app[data-cx="1"][data-slim="1"] .mpc-toggle[data-one="1"]::after { content: "1"; font: 700 11px/1 var(--mp-f-ui); margin-left: -3px; }
+  html[data-mp-mode] #mp-app[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-controls { grid-template-columns: auto auto minmax(60px, 1fr); }
+}
+/* (the Aero keys are wider: sooner, and closer together) */
+@media (max-width: 539px) {
+  html[data-aero][data-mp-mode="full"] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .mpc-toggle > .mpc-tg-ic { display: block; }
+  html[data-aero][data-mp-mode="full"] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .mpc-toggle > .mpc-tg-ic + span { display: none; }
+  html[data-aero][data-mp-mode="full"] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .mpc-toggle[data-one="1"]::after { content: "1"; font: 400 8px/1 var(--ae-px); margin-left: -3px; }
+  html[data-aero][data-mp-mode="full"] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-toggle:has(> .mpc-tg-ic) { padding: 0 6px; gap: 5px; }
+  html[data-aero][data-mp-mode="full"] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-controls { grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 8px; }
+}
+@media (max-width: 419px) {
+  html[data-aero][data-mp-mode="full"] #mp-app.mp-ui[data-cx="1"][data-slim="1"] .cx-np-ctl .mpc-transport { gap: 3px; padding: 2px 0; }
+  html[data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-toggle > .mpc-tg-ic { display: block; }
+  html[data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-toggle > .mpc-tg-ic + span { display: none; }
+  html[data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-toggle[data-one="1"]::after { content: "1"; font: 700 11px/1 var(--mp-f-ui); margin-left: -3px; }
+  html[data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-strip > [data-act="compact"] > span { display: none; }
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-rail { gap: 2px; padding-left: 6px; padding-right: 6px; }
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-rail .cx-fk { flex: 1 1 0; width: auto; min-width: 34px; }
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-rail-sep { margin: 0 1px; }
+  html[data-mp-mode] #mp-app[data-cx="1"] .cx-rail-gap { flex: 0 0 0; }
+}
+
+/* ---- V1 in small windows: what did not fit ---- */
+/* (the cyberpunk looks: a display of one line has no room for the labels in its corners, and the clock is smaller) */
+html[data-cp][data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) :is(.mpc-clock, .mpc-info)::before { content: none; }
+html[data-cp][data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) .mpc-time { font-size: 32px; padding-top: 2px; }
+html[data-cp][data-mp-mode="full"] #mp-app[data-slim="1"]:not([data-cx="1"]) .mpc-time::before { top: 2px; }
+@media (max-width: 1179px) { html[data-cp][data-mp-mode="full"] .mpc-info::before { content: none; } }      /* (it lay over the + ADD key) */
+@media (max-width: 1099px) { html[data-cp][data-mp-mode="full"] .mpc-clock::before { content: "TIME"; } }      /* (the clock's digits need the rest) */
+/* (the Aero looks: the five switches in one row) */
+html[data-aero][data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-controls .mpc-toggles { gap: 3px; }
+@media (min-width: 860px) and (max-width: 1099px) { html[data-aero][data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-controls .mpc-toggle { padding: 0 5px 0 4px; gap: 4px; } }
+@media (max-width: 859px) { html[data-aero][data-mp-mode="full"] #mp-app.mp-ui:not([data-cx="1"]) .mpa-nav { overflow-y: hidden; scrollbar-width: none; } }
+/* (the signs under the song's name: as in the compact player, one that does not fit is left out whole, + ADD last) */
+@media (max-width: 599px) {
+  html[data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-chips { flex-wrap: wrap; row-gap: 12px; max-height: 20px; align-content: flex-start; }
+  html[data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-chip-key { order: 1; }
+  html[data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-chip:not(.mpc-chip-key, .mpc-chip-state) { order: 2; }
+  html[data-cp][data-mp-mode="full"] #mp-app:not([data-cx="1"]) .mpc-chip { letter-spacing: .08em; padding: 2px 4px 0; }
+}
+/* (a very narrow window: PLAY and SHUFFLE as signs, so that the page keeps its name) */
+@media (max-width: 419px) {
+  .mpa-browser:not([data-hero="1"]) .mpb-actions .mpc-lib:has(> svg) > span { display: none; }
+  .mpa-browser:not([data-hero="1"]) .mpb-actions .mpc-lib:has(> svg) { padding: 0 11px; }
+}

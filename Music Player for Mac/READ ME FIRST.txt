@@ -64,8 +64,8 @@ like; drag its edge to resize it.
 - LIBRARY on the small player (or closing it, or its "back to tab" button)
   brings the full player back.
 - The pin key on the small player switches the floating off and on again
-  (it is the "Keep on top" setting under THEMES). With it off, the compact
-  player is the browser window made small, as before.
+  (it is the "Keep on top" setting: THEMES, then the SETTINGS tab). With it
+  off, the compact player is the browser window made small, as before.
 - Needs Chrome, Edge or Brave 116 or later (2023 on). The browser only opens
   such a window right after a click or a key press, so when "Shrink to the
   compact player when music starts" kicks in a while after your click, the
@@ -108,11 +108,17 @@ F1 to F8       the keys down the left side of the terminal: library, lyrics,
                as well, unless F1 to F8 are set to work as function keys
                (System Settings, Keyboard).
 Ctrl + M       compact / full player
-/ or Cmd + F   search
+/              search
+Cmd + F        filter the list on screen
 Space          play / pause
 Z X C V B      previous, play, play / pause, stop, next (as in Winamp)
 left, right    5 seconds back / forward
+M              sound off / on
 Backspace      back
+Shift + F10    the menu of the selected song (or right-click it)
+Delete         take the selected song out of the queue
+Option + up,   move the selected song in the queue, or a playlist
+  down
 G  L  Q        visualizer, lyrics, queue
 [ and ]        the previous / next effect
 F              the visualizer fills the window
